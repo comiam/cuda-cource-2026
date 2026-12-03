@@ -4,21 +4,39 @@ on:
   pull_request_target:
     types: [opened, synchronize]
 
+  issue_comment:
+    types: [created]
+
 permissions: {}
 
 env:
   CI_TRUSTED_SHA: ${{ github.workflow_sha }}
+  PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
   PYTHONPATH: ${{ github.workspace }}/lab-runner
   PYTHONSAFEPATH: "1"
 
 concurrency:
-  group: submission-gpu-${{ github.event.pull_request.number }}
+  # Ignore unrelated comments without displacing runs for the PR.
+  group: >-
+    submission-gpu-${{
+      github.event.pull_request.number ||
+      (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+         github.event.comment.body == '/check' && github.event.comment.user.type == 'User' &&
+         github.event.comment.user.id == github.event.issue.user.id && github.event.issue.number) ||
+      format('ignored-{0}', github.run_id)
+    }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
   prepare:
     name: Допуск и проверка изменений
-    if: ${{ github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.GPU_CI_ENABLED == 'true' }}
+    if: >-
+      ${{ github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.GPU_CI_ENABLED == 'true' &&
+        (github.event_name == 'pull_request_target' ||
+         (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+         github.event.comment.body == '/check' && github.event.comment.user.type == 'User' &&
+         github.event.comment.user.id == github.event.issue.user.id)) }}
     runs-on: ubuntu-24.04
     container:
       image: docker.io/library/ubuntu:24.04@sha256:77eb101c607d6e3d4f5ad0c8a02c2136c689b98aba1f359e6502ba517e5c57ec
@@ -32,6 +50,7 @@ jobs:
       actions: read
       statuses: write
     outputs:
+      admitted: ${{ steps.prepare.outputs.admitted }}
       ready: ${{ steps.prepare.outputs.ready }}
     steps:
       - &install_base
@@ -86,7 +105,6 @@ jobs:
         id: prepare
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           GPU_RUNTIME: ${{ vars.GPU_CI_RUNTIME_REVISION }}
         run: >-
           python3 -m tools.gpu_check prepare --seed-only
@@ -94,6 +112,7 @@ jobs:
           --runtime-revision "$GPU_RUNTIME"
           --request-file .ci-gpu/request.json --state-file .ci-gpu/state.json
       - name: Сохранить состояние проверки
+        if: ${{ github.event_name == 'pull_request_target' || steps.prepare.outputs.admitted == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: gpu-state-${{ github.run_id }}-${{ github.run_attempt }}
@@ -102,9 +121,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Отметить проверку в PR
+        if: ${{ github.event_name == 'pull_request_target' || steps.prepare.outputs.admitted == 'true' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 -m tools.gpu_check pending --pr-number "$PR_NUMBER" --state-file .ci-gpu/state.json
       - name: Сохранить запрос GPU
         if: ${{ success() && steps.prepare.outputs.ready == 'true' }}
@@ -169,7 +188,9 @@ jobs:
   report:
     name: Публикация результата GPU
     needs: [prepare, run]
-    if: ${{ always() && github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.GPU_CI_ENABLED == 'true' }}
+    if: >-
+      ${{ always() && github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.GPU_CI_ENABLED == 'true' &&
+        (github.event_name == 'pull_request_target' || needs.prepare.outputs.admitted == 'true') }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -208,7 +229,6 @@ jobs:
         if: ${{ always() && steps.verify_runner.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_OUTCOME: ${{ steps.artifacts.outputs.gpu_result_outcome || needs.run.result }}
           GPU_QUEUE_BUCKET: ${{ vars.GPU_QUEUE_BUCKET }}
           GPU_QUEUE_ACCESS_KEY_ID: ${{ secrets.GPU_QUEUE_ACCESS_KEY_ID }}

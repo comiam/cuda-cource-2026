@@ -4,21 +4,39 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
+  issue_comment:
+    types: [created]
+
 permissions: {}
 
 env:
   CI_TRUSTED_SHA: ${{ github.workflow_sha }}
+  PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
   PYTHONPATH: ${{ github.workspace }}/lab-runner
   PYTHONSAFEPATH: "1"
 
 concurrency:
-  group: submission-static-${{ github.event.pull_request.number }}
+  # Ignore unrelated comments without displacing runs for the PR.
+  group: >-
+    submission-static-${{
+      github.event.pull_request.number ||
+      (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+         github.event.comment.body == '/check' && github.event.comment.user.type == 'User' &&
+         github.event.comment.user.id == github.event.issue.user.id && github.event.issue.number) ||
+      format('ignored-{0}', github.run_id)
+    }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
   pending:
     name: Подготовка PR
-    if: ${{ github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: >-
+      ${{ github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+        (github.event_name == 'pull_request_target' ||
+         (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+         github.event.comment.body == '/check' && github.event.comment.user.type == 'User' &&
+         github.event.comment.user.id == github.event.issue.user.id)) }}
     timeout-minutes: 10
     runs-on: ubuntu-24.04
     container:
@@ -31,6 +49,7 @@ jobs:
       pull-requests: read
       statuses: write
     outputs:
+      admitted: ${{ steps.pending.outputs.admitted }}
       head_sha: ${{ steps.pending.outputs.head_sha }}
       fingerprint: ${{ steps.pending.outputs.fingerprint }}
     steps:
@@ -86,9 +105,9 @@ jobs:
         id: pending
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 -m tools.submission_check.report pending --seed-only --pr-number "$PR_NUMBER" --state-file .ci-state/state.json
       - name: Сохранить состояние проверки
+        if: ${{ github.event_name == 'pull_request_target' || steps.pending.outputs.admitted == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: submission-state-${{ github.run_id }}-${{ github.run_attempt }}
@@ -97,15 +116,16 @@ jobs:
           include-hidden-files: true
           retention-days: 1
       - name: Отметить проверку в PR
+        if: ${{ github.event_name == 'pull_request_target' || steps.pending.outputs.admitted == 'true' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 -m tools.submission_check.report start --pr-number "$PR_NUMBER" --state-file .ci-state/state.json
 
   validate:
     name: Проверка сдачи
     timeout-minutes: 15
     needs: pending
+    if: ${{ github.event_name == 'pull_request_target' || needs.pending.outputs.admitted == 'true' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -134,7 +154,6 @@ jobs:
         id: check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ needs.pending.outputs.head_sha }}
           FINGERPRINT: ${{ needs.pending.outputs.fingerprint }}
         run: |
@@ -153,7 +172,9 @@ jobs:
   report:
     name: Результат проверки
     timeout-minutes: 10
-    if: ${{ always() && github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    if: >-
+      ${{ always() && github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+        (github.event_name == 'pull_request_target' || needs.pending.outputs.admitted == 'true') }}
     needs: [pending, validate]
     runs-on: ubuntu-24.04
     container:
@@ -195,6 +216,5 @@ jobs:
         if: ${{ always() && steps.verify_runner.outcome == 'success' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           VALIDATION_OUTCOME: ${{ steps.artifacts.outputs.submission_result_outcome || needs.validate.result }}
         run: python3 -m tools.submission_check.report finish --pr-number "$PR_NUMBER" --state-file .ci-state/state.json --result-file .ci-result/result.json --validation-outcome "$VALIDATION_OUTCOME"
