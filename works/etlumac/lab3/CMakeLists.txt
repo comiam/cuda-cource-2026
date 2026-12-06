@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(lab3 LANGUAGES CXX CUDA)
 
-# stb (чтение/запись PNG) хранится в репозитории с расширением .header, чтобы
-# его не трогал clang-format. Восстанавливаем настоящее имя файла в build/.
+# stb (чтение/запись PNG) хранится в репозитории с расширением .header, чтобы его не трогал
+# clang-format. Восстанавливаем настоящее имя файла в build/.
 set(STB_DIR ${CMAKE_CURRENT_BINARY_DIR}/stb)
 configure_file(vendor/stb_image.header ${STB_DIR}/stb_image.h COPYONLY)
 configure_file(vendor/stb_image_write.header ${STB_DIR}/stb_image_write.h COPYONLY)
