@@ -1,17 +1,14 @@
 cmake_minimum_required(VERSION 3.20)
 project(lab3 LANGUAGES CXX CUDA)
 
-# Библиотека stb (чтение и запись PNG) скачивается при настройке проекта. Версия зафиксирована
-# коммитом, чтобы сборка была одинаковой у всех.
-include(FetchContent)
-FetchContent_Declare(
-  stb
-  GIT_REPOSITORY https://github.com/nothings/stb.git
-  GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799)
-FetchContent_MakeAvailable(stb)
+# stb (чтение/запись PNG) хранится в репозитории с расширением .header, чтобы
+# его не трогал clang-format. Восстанавливаем настоящее имя файла в build/.
+set(STB_DIR ${CMAKE_CURRENT_BINARY_DIR}/stb)
+configure_file(vendor/stb_image.header ${STB_DIR}/stb_image.h COPYONLY)
+configure_file(vendor/stb_image_write.header ${STB_DIR}/stb_image_write.h COPYONLY)
 
 add_executable(submission src/main.cu src/kernels.cu)
-target_include_directories(submission PRIVATE include ${stb_SOURCE_DIR})
+target_include_directories(submission PRIVATE include ${STB_DIR})
 set_target_properties(submission PROPERTIES CXX_STANDARD 17 CUDA_STANDARD 17)
 
 # Замеры времени. Для сдачи нужна только цель submission.
