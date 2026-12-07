@@ -133,32 +133,15 @@ __global__ void SobelSharedKernel(const unsigned char* input,
       tile[row + 1][col], tile[row + 1][col + 1]);
 }
 
-// Ядро shared_opt: тот же тайл с рамкой, но загрузка без цикла с делением и
-// остатком (они дают много лишних инструкций). Каждый поток кладёт в тайл свой
-// пиксель, потоки у края блока дополнительно кладут соседние клетки рамки,
-// а четыре угловых потока ещё и угол рамки. Клетки за границей картинки
-// получают 0.
+// Вспомогательная функция для SobelSharedOptKernel: кладёт в тайл рамку
+// (верхнюю/нижнюю строки, левый/правый столбцы) и четыре угла вокруг пикселя
+// потока. Вынесена отдельно, чтобы само ядро оставалось коротким — логика и
+// результат те же, что были внутри ядра.
 template <int kBlockX, int kBlockY>
-__global__ void SobelSharedOptKernel(const unsigned char* input,
-                                     unsigned char* output, int width,
-                                     int height) {
-  __shared__ unsigned char tile[kBlockY + 2][kBlockX + 2];
-
-  int x = blockIdx.x * kBlockX + threadIdx.x;
-  int y = blockIdx.y * kBlockY + threadIdx.y;
-
-  // Положение пикселя (x, y) внутри тайла: сдвиг на 1 из-за рамки.
-  int row = threadIdx.y + 1;
-  int col = threadIdx.x + 1;
-
-  bool first_row = threadIdx.y == 0;
-  bool last_row = threadIdx.y == kBlockY - 1;
-  bool first_col = threadIdx.x == 0;
-  bool last_col = threadIdx.x == kBlockX - 1;
-
-  // Свой пиксель.
-  tile[row][col] = LoadPixel(input, x, y, width, height);
-
+__device__ __forceinline__ void LoadHalo(
+    const unsigned char* input, int x, int y, int width, int height, int row,
+    int col, bool first_row, bool last_row, bool first_col, bool last_col,
+    unsigned char tile[kBlockY + 2][kBlockX + 2]) {
   // Рамка: верхняя и нижняя строки, левый и правый столбцы.
   if (first_row) {
     tile[0][col] = LoadPixel(input, x, y - 1, width, height);
@@ -187,6 +170,36 @@ __global__ void SobelSharedOptKernel(const unsigned char* input,
     tile[kBlockY + 1][kBlockX + 1] =
         LoadPixel(input, x + 1, y + 1, width, height);
   }
+}
+
+// Ядро shared_opt: тот же тайл с рамкой, но загрузка без цикла с делением и
+// остатком (они дают много лишних инструкций). Каждый поток кладёт в тайл свой
+// пиксель, потоки у края блока дополнительно кладут соседние клетки рамки
+// (и углы — это делает LoadHalo). Клетки за границей картинки получают 0.
+template <int kBlockX, int kBlockY>
+__global__ void SobelSharedOptKernel(const unsigned char* input,
+                                     unsigned char* output, int width,
+                                     int height) {
+  __shared__ unsigned char tile[kBlockY + 2][kBlockX + 2];
+
+  int x = blockIdx.x * kBlockX + threadIdx.x;
+  int y = blockIdx.y * kBlockY + threadIdx.y;
+
+  // Положение пикселя (x, y) внутри тайла: сдвиг на 1 из-за рамки.
+  int row = threadIdx.y + 1;
+  int col = threadIdx.x + 1;
+
+  bool first_row = threadIdx.y == 0;
+  bool last_row = threadIdx.y == kBlockY - 1;
+  bool first_col = threadIdx.x == 0;
+  bool last_col = threadIdx.x == kBlockX - 1;
+
+  // Свой пиксель.
+  tile[row][col] = LoadPixel(input, x, y, width, height);
+
+  // Рамка и углы вокруг своего пикселя (если поток у края блока).
+  LoadHalo<kBlockX, kBlockY>(input, x, y, width, height, row, col, first_row,
+                             last_row, first_col, last_col, tile);
 
   // Все потоки блока (в том числе те, у кого нет выходного пикселя) доходят до
   // барьера: после него весь тайл готов к чтению.
