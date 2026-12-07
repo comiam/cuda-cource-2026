@@ -36,6 +36,7 @@ run() {
 }
 
 run global global
+run global2 global2
 for t in "16 16" "32 16" "32 8" "64 16" "128 8"; do
     run shared "shared.${t// /x}" --tile-w "${t% *}" --tile-h "${t#* }"
 done

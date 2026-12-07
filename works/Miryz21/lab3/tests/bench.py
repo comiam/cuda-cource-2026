@@ -5,7 +5,7 @@
 domain): astronaut 512², moon 1024², chelsea 2048², coffee 4096²
 (astronaut — RGB, остальные — grayscale; LANCZOS-апскейл до нужного
 размера). Без scikit-image — фолбэк на синтетику (шум + градиенты +
-детали). Запускает submission в режимах global / shared / shared2 с
+детали). Запускает submission в режимах global / global2 / shared / shared2 с
 разными тайлами и собирает медиану времени ядра в results/timing.csv.
 """
 
@@ -62,11 +62,10 @@ def make_photo(w: int, h: int, seed: int) -> Path:
 
 def run(img: Path, mode: str, tile: tuple[int, int] | None) -> tuple[float, float]:
     cmd = [str(SUB), "--input", str(img), "--output", str(RESULTS / "bench.png"), "--repeat", "15"]
-    if mode != "global":
+    cmd += ["--mode", mode]
+    if mode in ("shared", "shared2"):
         assert tile is not None
-        cmd += ["--mode", mode, "--tile-w", str(tile[0]), "--tile-h", str(tile[1])]
-    else:
-        cmd += ["--mode", "global"]
+        cmd += ["--tile-w", str(tile[0]), "--tile-h", str(tile[1])]
     text = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
     kernel = float(re.search(r"kernel: ([0-9.]+) ms", text).group(1))
     h2d = float(re.search(r"h2d: ([0-9.]+) ms", text).group(1))
@@ -84,7 +83,7 @@ def main() -> int:
         img = real_photo(w, h)
         if img is None:
             img = make_photo(w, h, seed=7)
-        cfgs: list[tuple[str, tuple[int, int] | None]] = [("global", None)]
+        cfgs: list[tuple[str, tuple[int, int] | None]] = [("global", None), ("global2", None)]
         cfgs += [("shared", t) for t in tiles_shared]
         cfgs += [("shared2", t) for t in tiles_shared2]
         for mode, tile in cfgs:

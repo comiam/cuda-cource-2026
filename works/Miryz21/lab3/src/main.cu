@@ -2,7 +2,7 @@
 //
 // Читает 8-битный PNG (--input, RGB или grayscale), переводит в grayscale на
 // хосте по целочисленной формуле Y = (299R + 587G + 114B + 500) / 1000,
-// применяет оператор Собеля ядром global / shared / shared2 и пишет
+// применяет оператор Собеля ядром global / global2 / shared / shared2 и пишет
 // одноканальный 8-битный PNG (--output) того же размера. Время замеряется
 // раздельно: чтение+grayscale, H2D, ядро (медиана после прогрева), D2H, запись.
 // Коды возврата: 0 — успех, 1 — ошибка выполнения, 2 — неверные аргументы или
@@ -59,15 +59,17 @@ void PrintHelp() {
   std::cout
       << "Lab 3: оператор Собеля на GPU (global / shared / shared2).\n"
          "Использование: ./submission --input <файл.png> --output <файл.png> "
-         "[--mode global|shared|shared2] [--tile-w N] [--tile-h N] "
+         "[--mode global|global2|shared|shared2] [--tile-w N] [--tile-h N] "
          "[--repeat n] [--warmup n]\n"
          "Вход: 8-битный PNG без прозрачности (RGB или готовый grayscale). "
          "Выход: одноканальный 8-битный PNG того же размера.\n"
          "Grayscale: Y = (299R + 587G + 114B + 500) / 1000 (целочисленное "
          "деление).\n"
          "Режимы: global — окно 3×3 читается из global memory (по умолчанию); "
-         "shared — тайл с halo ширины 1 в shared memory; shared2 — тайл с halo "
-         "ширины 2, один поток считает 2×2 выхода. Конфигурации тайла: shared "
+         "global2 — 2×2 выхода на поток прямо из global (union-окно 5×5 в "
+         "регистрах); shared — тайл с halo ширины 1 в shared memory; shared2 — "
+         "тайл с halo ширины 2, один поток считает 2×2 выхода. Конфигурации "
+         "тайла: shared "
          "— 16x16, 16x32, 32x8, 32x16, 32x32, 32x64, 64x8, 64x16, 64x32, "
          "128x8, 128x16 (блок не более 1024 потоков); shared2 — 32x32, 32x64, "
          "64x16, 64x32, 128x16. По умолчанию: shared 32x8, shared2 64x16, в "
@@ -183,8 +185,9 @@ int FinalizeOptions(Options &opt) {
     std::cerr << "Обязательны --input и --output (--help покажет справку)\n";
     return 2;
   }
-  if (opt.mode != "global" && opt.mode != "shared" && opt.mode != "shared2") {
-    std::cerr << "--mode: ожидалось global, shared или shared2\n";
+  if (opt.mode != "global" && opt.mode != "global2" && opt.mode != "shared" &&
+      opt.mode != "shared2") {
+    std::cerr << "--mode: ожидалось global, global2, shared или shared2\n";
     return 2;
   }
   if (opt.repeat < 1 || opt.warmup < 1) {
@@ -198,6 +201,11 @@ int FinalizeOptions(Options &opt) {
   if (opt.mode == "shared2" && opt.tile_w < 0) {
     opt.tile_w = 64;
     opt.tile_h = 16;
+  }
+  if (opt.mode == "global2") {
+    // тайлов нет; блок 32×16 потоков закрывает 64×32 выходов
+    opt.tile_w = 64;
+    opt.tile_h = 32;
   }
   if (opt.mode != "global" && (opt.tile_w < 1 || opt.tile_h < 1)) {
     std::cerr << "Для shared-режимов --tile-w и --tile-h должны быть "
@@ -386,7 +394,7 @@ int RunFilter(const Options &opt) {
   const float write_ms =
       std::chrono::duration<float, std::milli>(t_write1 - t_write0).count();
 
-  const int div = opt.mode == "shared2" ? 2 : 1;
+  const int div = (opt.mode == "shared2" || opt.mode == "global2") ? 2 : 1;
   const int block_x = opt.mode == "global" ? 32 : opt.tile_w / div;
   const int block_y = opt.mode == "global" ? 8 : opt.tile_h / div;
   const int grid_x = (w + opt.tile_w - 1) / opt.tile_w;

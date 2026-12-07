@@ -2,8 +2,9 @@
 //
 // Вход — grayscale-изображение w×h (uint8, row-major), выход — карта границ
 // того же размера: на рамке 0, внутри round(sqrt(Gx^2 + Gy^2)) с ограничением
-// 255. Три режима:
+// 255. Режимы:
 //   global  — каждый поток читает своё окно 3×3 прямо из global memory;
+//   global2 — 2×2 выхода на поток прямо из global (union-окно 5×5 в регистрах);
 //   shared  — блок загружает в shared memory тайл TW×TH и halo ширины 1
 //             (полосу соседей, включая углы), потоки считают из тайла;
 //   shared2 — тот же тайл, halo ширины 2, один поток считает блок 2×2 (4
@@ -70,6 +71,39 @@ __global__ void SobelGlobal(const uint8_t *__restrict__ in,
       GrayAt(in, w, h, x + 1, y - 1), GrayAt(in, w, h, x - 1, y),
       GrayAt(in, w, h, x + 1, y), GrayAt(in, w, h, x - 1, y + 1),
       GrayAt(in, w, h, x, y + 1), GrayAt(in, w, h, x + 1, y + 1));
+}
+
+// 2×2 выхода на поток прямо из global: union-окно 5×5 (25 чтений на 4 выхода,
+// 6.25 на выход против 9 у global), переиспользование общих пикселей — в
+// регистрах; shared memory, halo-стеджинга и барьеров нет.
+__global__ void SobelGlobal2(const uint8_t *__restrict__ in,
+                             uint8_t *__restrict__ out, int w, int h) {
+  const int x0 = (blockIdx.x * blockDim.x + threadIdx.x) * 2;
+  const int y0 = (blockIdx.y * blockDim.y + threadIdx.y) * 2;
+  int win[5][5];
+  for (int r = 0; r < 5; ++r) {
+    for (int c = 0; c < 5; ++c) {
+      win[r][c] = GrayAt(in, w, h, x0 + c - 2, y0 + r - 2);
+    }
+  }
+  for (int cy = 0; cy < 2; ++cy) {
+    for (int cx = 0; cx < 2; ++cx) {
+      const int ox = x0 + cx;
+      const int oy = y0 + cy;
+      if (ox >= w || oy >= h) {
+        continue;
+      }
+      if (ox == 0 || oy == 0 || ox == w - 1 || oy == h - 1) {
+        out[oy * w + ox] = 0;
+        continue;
+      }
+      const int a = 2 + cy;  // строка центра окна этого выхода в win
+      const int b = 2 + cx;  // столбец центра
+      out[oy * w + ox] = SobelFromWindow(
+          win[a - 1][b - 1], win[a - 1][b], win[a - 1][b + 1], win[a][b - 1],
+          win[a][b + 1], win[a + 1][b - 1], win[a + 1][b], win[a + 1][b + 1]);
+    }
+  }
 }
 
 // TW×TH выходов на блок, shared-тайл (TW+2)×(TH+2) с halo ширины 1.
@@ -158,6 +192,16 @@ bool LaunchGlobal(int w, int h, const uint8_t *d_in, uint8_t *d_out,
   return cudaGetLastError() == cudaSuccess;
 }
 
+// Запуск ядра global2: блок 32×16 потоков, каждый считает 2×2 выхода, т.е.
+// блок закрывает 64×32 выходов; сетка по ceil.
+bool LaunchGlobal2(int w, int h, const uint8_t *d_in, uint8_t *d_out,
+                   cudaStream_t stream) {
+  const dim3 block(32, 16);
+  const dim3 grid((w + 63) / 64, (h + 31) / 32);
+  SobelGlobal2<<<grid, block, 0, stream>>>(d_in, d_out, w, h);
+  return cudaGetLastError() == cudaSuccess;
+}
+
 // Запуск shared/shared2 для конфигурации тайла TW×TH. Для shared2 блок
 // (TW/2)×(TH/2); для shared блок TW×TH не может превышать 1024 потоков.
 template <int TW, int TH>
@@ -210,6 +254,9 @@ bool LaunchSobel(const char *mode, int tile_w, int tile_h, int w, int h,
   const std::string_view name(mode == nullptr ? "global" : mode);
   if (name == "global") {
     return LaunchGlobal(w, h, d_in, d_out, stream);
+  }
+  if (name == "global2") {
+    return LaunchGlobal2(w, h, d_in, d_out, stream);
   }
   const bool shared2 = name == "shared2";
   if (!shared2 && name != "shared") {
