@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map, Reduce и Scan · Лекция 05 · CUDA</title>
+<link rel="icon" href="../../favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="stylesheet" href="../03-memory/lesson.css">
+<link rel="stylesheet" href="../03-memory/lesson-nav.css">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body><main>
+<nav class="course-breadcrumbs" aria-label="Путь по курсу"><ol role="list"><li><a href="../../index.html">Курс CUDA</a></li><li><a href="../index.html">Лекции</a></li><li><span aria-current="page">Лекция 05</span></li></ol></nav>
+<header class="hero"><p class="kicker">CUDA / Лекция 05</p><h1>Map, Reduce и Scan</h1>
+<p class="lead">Три разных результата: цвет каждого пикселя, одно число на весь кадр и стартовое место каждой компании.</p>
+<p class="lecture-slide-link"><a href="https://docs.google.com/presentation/d/1G4ms8d4KzeHunYmBuKGauDImiAgqdWn5xwjPkscPNio/edit?slide=id.cuda5_06_reduce_variants#slide=id.cuda5_06_reduce_variants" target="_blank" rel="noopener">Слайды лекции 05</a></p></header>
+<section class="course-section" aria-labelledby="examples"><h2 id="examples">Примеры</h2><ol class="lesson-overview">
+<li><a href="map-shrek/index.html">Инвертируем изображение</a><p>Каждый поток меняет цвет своего пикселя и записывает его на то же место.</p></li>
+<li><a href="reduce-pixel-cat/index.html">Подсчитываем количество черных пикселей</a><p>Чёрный пиксель даёт единицу. Каждый блок складывает свои вклады и прибавляет итог к общему счётчику.</p></li>
+<li><a href="scan-cinema/index.html">Рассаживаем компании в кинозале</a><p>Считаем, сколько кресел занято перед каждой компанией, и по этим числам находим её первое место.</p></li>
+</ol></section>
+<section class="course-section" aria-labelledby="build"><h2 id="build">Сборка и запуск</h2>
+<p>В каждом ZIP есть исходник, обвес и команды запуска. Открой раздел «Запуск» на странице примера.</p>
+<p>Компилируй <code>example.cu</code> в терминале на кластере, из папки с распакованным ZIP. Там же запусти собранный <code>example</code>. Примеры проверены на NVIDIA Quadro RTX 6000; <code>sm_75</code> в командах — архитектура этой карты.</p></section>
+<nav class="lesson-nav" aria-label="Навигация курса"><a href="../index.html">← Все лекции</a></nav>
+</main></body></html>
