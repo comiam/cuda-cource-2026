@@ -13,7 +13,7 @@ from scipy.signal import correlate2d
 
 GX = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=np.int32)
 GY = np.array([[-1, -2, -1], [0, 0, 0], [1, 2, 1]], dtype=np.int32)
-BLOCKS = ("8x8", "16x16", "32x8", "32x16")
+BLOCKS = ("8x8", "16x16", "32x8", "32x16", "32x32")
 MODES = ("global", "shared", "rows")
 ROOT = Path(__file__).resolve().parents[1]
 

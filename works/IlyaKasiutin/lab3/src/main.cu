@@ -38,7 +38,7 @@ struct Timings {
 
 namespace {
 
-[[noreturn]] void Fail(int code, const std::string& message) {
+void Fail(int code, const std::string& message) {
   std::cerr << message << '\n';
   std::exit(code);
 }
@@ -104,9 +104,9 @@ float MedianOf(std::vector<float> values) {
   return 0.5f * (values[count / 2 - 1] + values[count / 2]);
 }
 
-template <typename LaunchFn>
+template <typename Fn>
 float MeasureMedianMs(cudaEvent_t start, cudaEvent_t stop, int repeats,
-                      LaunchFn launch) {
+                      Fn launch) {
   for (int i = 0; i < 3; ++i) {
     launch();
     CheckCuda(cudaGetLastError());
@@ -134,7 +134,8 @@ void PrintHelp() {
       << "  --input <путь>     8-битный PNG без прозрачности, RGB или серый\n"
       << "  --output <путь>    одноканальный 8-битный PNG без прозрачности\n"
       << "  --mode <режим>     global (по умолчанию), shared или rows\n"
-      << "  --block <Bx>x<By>  8x8, 16x16, 32x8 или 32x16, по умолчанию 16x16\n"
+      << "  --block <Bx>x<By>  8x8, 16x16, 32x8, 32x16 или 32x32, по умолчанию "
+         "16x16\n"
       << "  --repeats <int>    повторы ядра после прогрева, по умолчанию 100\n"
       << "  --synthetic W H    серый кадр на хосте, генератор с seed 42\n"
       << "  --bench            времена этапов; фильтр — только ядро Собеля\n"
@@ -191,7 +192,10 @@ bool AllowedBlock(int block_x, int block_y) {
   if (block_x == 32 && block_y == 8) {
     return true;
   }
-  return block_x == 32 && block_y == 16;
+  if (block_x == 32 && block_y == 16) {
+    return true;
+  }
+  return block_x == 32 && block_y == 32;
 }
 
 void ApplyArg(Args& args, int argc, char** argv, int& index) {
@@ -228,7 +232,7 @@ void Validate(const Args& args) {
     Fail(2, "режим должен быть global, shared или rows");
   }
   if (!AllowedBlock(args.block_x, args.block_y)) {
-    Fail(2, "block должен быть 8x8, 16x16, 32x8 или 32x16");
+    Fail(2, "block должен быть 8x8, 16x16, 32x8, 32x16 или 32x32");
   }
   if (args.repeats <= 0) {
     Fail(2, "repeats должен быть больше нуля");
@@ -290,10 +294,10 @@ float LoadImage(const Args& args, Image& image) {
 }
 
 float WriteImage(const Args& args, const Image& image,
-                 const std::vector<std::uint8_t>& edges) {
+                 const std::vector<std::uint8_t>& output) {
   const auto start_time = std::chrono::steady_clock::now();
   std::string error;
-  if (!SaveGrayPng(args.output, edges, image.width, image.height, error)) {
+  if (!SaveGrayPng(args.output, output, image.width, image.height, error)) {
     Fail(1, error);
   }
   const auto end_time = std::chrono::steady_clock::now();
@@ -302,24 +306,24 @@ float WriteImage(const Args& args, const Image& image,
 }
 
 void LaunchFilter(const Args& args, const std::uint8_t* gray,
-                  std::uint8_t* edges, int width, int height) {
+                  std::uint8_t* output, int width, int height) {
   if (args.mode == "shared") {
-    LaunchSobelShared(gray, edges, width, height, args.block_x, args.block_y);
+    LaunchSobelShared(gray, output, width, height, args.block_x, args.block_y);
     return;
   }
   if (args.mode == "rows") {
-    LaunchSobelRows(gray, edges, width, height, args.block_x, args.block_y);
+    LaunchSobelRows(gray, output, width, height, args.block_x, args.block_y);
     return;
   }
-  LaunchSobelGlobal(gray, edges, width, height, args.block_x, args.block_y);
+  LaunchSobelGlobal(gray, output, width, height, args.block_x, args.block_y);
 }
 
 void RunSimple(const Args& args, const Image& image,
-               std::vector<std::uint8_t>& edges) {
-  const std::size_t pixel_count = edges.size();
+               std::vector<std::uint8_t>& output) {
+  const std::size_t pixel_count = output.size();
   DeviceBuffer<std::uint8_t> d_input(image.pixels.size());
   DeviceBuffer<std::uint8_t> d_gray(image.channels == 3 ? pixel_count : 0);
-  DeviceBuffer<std::uint8_t> d_edges(pixel_count);
+  DeviceBuffer<std::uint8_t> d_output(pixel_count);
 
   d_input.Upload(image.pixels.data());
   const std::uint8_t* gray = d_input.data;
@@ -328,17 +332,17 @@ void RunSimple(const Args& args, const Image& image,
     CheckCuda(cudaGetLastError());
     gray = d_gray.data;
   }
-  LaunchFilter(args, gray, d_edges.data, image.width, image.height);
+  LaunchFilter(args, gray, d_output.data, image.width, image.height);
   CheckCuda(cudaGetLastError());
-  d_edges.Download(edges.data());
+  d_output.Download(output.data());
 }
 
 void RunBench(const Args& args, const Image& image,
-              std::vector<std::uint8_t>& edges, Timings& timings) {
-  const std::size_t pixel_count = edges.size();
+              std::vector<std::uint8_t>& output, Timings& timings) {
+  const std::size_t pixel_count = output.size();
   DeviceBuffer<std::uint8_t> d_input(image.pixels.size());
   DeviceBuffer<std::uint8_t> d_gray(image.channels == 3 ? pixel_count : 0);
-  DeviceBuffer<std::uint8_t> d_edges(pixel_count);
+  DeviceBuffer<std::uint8_t> d_output(pixel_count);
 
   cudaEvent_t start = nullptr;
   cudaEvent_t stop = nullptr;
@@ -358,11 +362,11 @@ void RunBench(const Args& args, const Image& image,
     gray = d_gray.data;
   }
   timings.kernel_ms = MeasureMedianMs(start, stop, args.repeats, [&]() {
-    LaunchFilter(args, gray, d_edges.data, image.width, image.height);
+    LaunchFilter(args, gray, d_output.data, image.width, image.height);
   });
 
   CheckCuda(cudaEventRecord(start));
-  d_edges.Download(edges.data());
+  d_output.Download(output.data());
   CheckCuda(cudaEventRecord(stop));
   timings.d2h_ms = ElapsedMs(start, stop);
 
@@ -391,13 +395,13 @@ int main(int argc, char** argv) {
   timings.read_ms = LoadImage(args, image);
   const std::size_t pixel_count =
       static_cast<std::size_t>(image.width) * image.height;
-  std::vector<std::uint8_t> edges(pixel_count);
+  std::vector<std::uint8_t> output(pixel_count);
   if (args.bench) {
-    RunBench(args, image, edges, timings);
+    RunBench(args, image, output, timings);
   } else {
-    RunSimple(args, image, edges);
+    RunSimple(args, image, output);
   }
-  timings.write_ms = WriteImage(args, image, edges);
+  timings.write_ms = WriteImage(args, image, output);
   if (args.bench) {
     PrintSummary(args, image, timings);
   }
