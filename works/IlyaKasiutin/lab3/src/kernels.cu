@@ -65,17 +65,17 @@ __global__ void SobelGlobal(const std::uint8_t* gray, std::uint8_t* edges,
 template <int BX, int BY>
 __global__ void SobelShared(const std::uint8_t* gray, std::uint8_t* edges,
                             int width, int height) {
-  constexpr int kTileW = BX + 2;
-  constexpr int kTileH = BY + 2;
-  __shared__ std::uint8_t tile[kTileH][kTileW];
+  constexpr int tile_width = BX + 2;
+  constexpr int tile_height = BY + 2;
+  __shared__ std::uint8_t tile[tile_height][tile_width];
 
   const int origin_x = blockIdx.x * BX;
   const int origin_y = blockIdx.y * BY;
   const int tid = threadIdx.y * BX + threadIdx.x;
   const int threads = BX * BY;
-  for (int cell = tid; cell < kTileW * kTileH; cell += threads) {
-    const int local_y = cell / kTileW;
-    const int local_x = cell - local_y * kTileW;
+  for (int cell = tid; cell < tile_width * tile_height; cell += threads) {
+    const int local_y = cell / tile_width;
+    const int local_x = cell - local_y * tile_width;
     tile[local_y][local_x] = PixelOrZero(
         gray, width, height, origin_x + local_x - 1, origin_y + local_y - 1);
   }
@@ -129,17 +129,17 @@ __device__ __forceinline__ void StorePixel(const std::uint8_t tile[][TW],
 template <int BX, int BY>
 __global__ void SobelRows(const std::uint8_t* gray, std::uint8_t* edges,
                           int width, int height) {
-  constexpr int kOutH = BY * 2;
-  constexpr int kTileW = BX + 2;
-  constexpr int kTileH = kOutH + 2;
-  __shared__ std::uint8_t tile[kTileH][kTileW];
+  constexpr int out_height = BY * 2;
+  constexpr int tile_width = BX + 2;
+  constexpr int tile_height = out_height + 2;
+  __shared__ std::uint8_t tile[tile_height][tile_width];
 
   const int origin_x = blockIdx.x * BX;
-  const int origin_y = blockIdx.y * kOutH;
+  const int origin_y = blockIdx.y * out_height;
   const int tid = threadIdx.y * BX + threadIdx.x;
-  for (int cell = tid; cell < kTileW * kTileH; cell += BX * BY) {
-    const int local_y = cell / kTileW;
-    const int local_x = cell - local_y * kTileW;
+  for (int cell = tid; cell < tile_width * tile_height; cell += BX * BY) {
+    const int local_y = cell / tile_width;
+    const int local_x = cell - local_y * tile_width;
     tile[local_y][local_x] = PixelOrZero(
         gray, width, height, origin_x + local_x - 1, origin_y + local_y - 1);
   }
@@ -148,18 +148,19 @@ __global__ void SobelRows(const std::uint8_t* gray, std::uint8_t* edges,
   const int x = origin_x + threadIdx.x;
   const int lx = threadIdx.x + 1;
   const int local_row = threadIdx.y * 2;
-  StorePixel<kTileW>(tile, edges, width, height, x, origin_y + local_row, lx,
-                     local_row + 1);
-  StorePixel<kTileW>(tile, edges, width, height, x, origin_y + local_row + 1,
-                     lx, local_row + 2);
+  StorePixel<tile_width>(tile, edges, width, height, x, origin_y + local_row,
+                         lx, local_row + 1);
+  StorePixel<tile_width>(tile, edges, width, height, x,
+                         origin_y + local_row + 1, lx, local_row + 2);
 }
 
 template <int BX, int BY>
 void LaunchRows(const std::uint8_t* gray, std::uint8_t* edges, int width,
                 int height) {
-  constexpr int kOutH = BY * 2;
+  constexpr int out_height = BY * 2;
   const dim3 block(BX, BY);
-  const dim3 grid((width + BX - 1) / BX, (height + kOutH - 1) / kOutH);
+  const dim3 grid((width + BX - 1) / BX,
+                  (height + out_height - 1) / out_height);
   SobelRows<BX, BY><<<grid, block>>>(gray, edges, width, height);
 }
 
