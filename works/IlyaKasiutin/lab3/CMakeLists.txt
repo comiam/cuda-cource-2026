@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(lab3 LANGUAGES CXX CUDA)
 
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES 89)
+  set(CMAKE_CUDA_ARCHITECTURES 75)
 endif()
 
 # LodePNG хранится без расширений .h/.cpp, чтобы проверка стиля его не читала.

@@ -1,11 +1,13 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -36,7 +38,7 @@ struct Timings {
 
 namespace {
 
-void Fail(int code, const std::string& message) {
+[[noreturn]] void Fail(int code, const std::string& message) {
   std::cerr << message << '\n';
   std::exit(code);
 }
@@ -49,43 +51,45 @@ void CheckCuda(cudaError_t status) {
   std::exit(1);
 }
 
-class GpuTimer {
+template <typename T>
+class DeviceBuffer {
  public:
-  GpuTimer() {
-    CheckCuda(cudaEventCreate(&start_));
-    CheckCuda(cudaEventCreate(&stop_));
+  T* data = nullptr;
+
+  explicit DeviceBuffer(std::size_t count) : count_(count) {
+    if (count_ > 0) {
+      CheckCuda(cudaMalloc(&data, count_ * sizeof(T)));
+    }
   }
 
-  ~GpuTimer() {
-    cudaEventDestroy(stop_);
-    cudaEventDestroy(start_);
+  ~DeviceBuffer() {
+    if (data != nullptr) {
+      cudaFree(data);
+    }
   }
 
-  GpuTimer(const GpuTimer&) = delete;
-  GpuTimer& operator=(const GpuTimer&) = delete;
+  DeviceBuffer(const DeviceBuffer&) = delete;
+  DeviceBuffer& operator=(const DeviceBuffer&) = delete;
 
-  template <typename Fn>
-  float Measure(Fn&& fn) {
-    CheckCuda(cudaEventRecord(start_));
-    fn();
-    CheckCuda(cudaEventRecord(stop_));
-    CheckCuda(cudaEventSynchronize(stop_));
-    float ms = 0.f;
-    CheckCuda(cudaEventElapsedTime(&ms, start_, stop_));
-    return ms;
+  void Upload(const T* host) const {
+    CheckCuda(
+        cudaMemcpy(data, host, count_ * sizeof(T), cudaMemcpyHostToDevice));
+  }
+
+  void Download(T* host) const {
+    CheckCuda(
+        cudaMemcpy(host, data, count_ * sizeof(T), cudaMemcpyDeviceToHost));
   }
 
  private:
-  cudaEvent_t start_ = nullptr;
-  cudaEvent_t stop_ = nullptr;
+  std::size_t count_ = 0;
 };
 
-template <typename Fn>
-float MeasureHostMs(Fn&& fn) {
-  const auto t0 = std::chrono::steady_clock::now();
-  fn();
-  const auto t1 = std::chrono::steady_clock::now();
-  return std::chrono::duration<float, std::milli>(t1 - t0).count();
+float ElapsedMs(cudaEvent_t start, cudaEvent_t stop) {
+  CheckCuda(cudaEventSynchronize(stop));
+  float elapsed_ms = 0.f;
+  CheckCuda(cudaEventElapsedTime(&elapsed_ms, start, stop));
+  return elapsed_ms;
 }
 
 float MedianOf(std::vector<float> values) {
@@ -100,15 +104,21 @@ float MedianOf(std::vector<float> values) {
   return 0.5f * (values[count / 2 - 1] + values[count / 2]);
 }
 
-template <typename Fn>
-float MeasureMedian(GpuTimer& timer, int repeats, Fn&& fn) {
+template <typename LaunchFn>
+float MeasureMedianMs(cudaEvent_t start, cudaEvent_t stop, int repeats,
+                      LaunchFn launch) {
   for (int i = 0; i < 3; ++i) {
-    fn();
+    launch();
+    CheckCuda(cudaGetLastError());
   }
   CheckCuda(cudaDeviceSynchronize());
   std::vector<float> samples(static_cast<std::size_t>(repeats));
   for (float& sample : samples) {
-    sample = timer.Measure(fn);
+    CheckCuda(cudaEventRecord(start));
+    launch();
+    CheckCuda(cudaGetLastError());
+    CheckCuda(cudaEventRecord(stop));
+    sample = ElapsedMs(start, stop);
   }
   return MedianOf(samples);
 }
@@ -136,9 +146,12 @@ void PrintHelp() {
 }
 
 int ParseInt(const std::string& text) {
+  errno = 0;
   char* end = nullptr;
   const long value = std::strtol(text.c_str(), &end, 10);
-  if (end == text.c_str() || *end != '\0') {
+  if (end == text.c_str() || *end != '\0' || errno == ERANGE ||
+      value < std::numeric_limits<int>::min() ||
+      value > std::numeric_limits<int>::max()) {
     Fail(2, "ожидалось целое число, получено: " + text);
   }
   return static_cast<int>(value);
@@ -153,13 +166,13 @@ std::string NeedValue(int argc, char** argv, int& index,
 }
 
 bool ParseBlock(const std::string& text, int& block_x, int& block_y) {
-  const std::size_t sep = text.find('x');
-  if (sep == std::string::npos ||
-      text.find('x', sep + 1) != std::string::npos) {
+  const std::size_t separator = text.find('x');
+  if (separator == std::string::npos ||
+      text.find('x', separator + 1) != std::string::npos) {
     return false;
   }
-  const std::string left = text.substr(0, sep);
-  const std::string right = text.substr(sep + 1);
+  const std::string left = text.substr(0, separator);
+  const std::string right = text.substr(separator + 1);
   if (left.empty() || right.empty()) {
     return false;
   }
@@ -192,7 +205,7 @@ void ApplyArg(Args& args, int argc, char** argv, int& index) {
   } else if (arg == "--block") {
     const std::string text = NeedValue(argc, argv, index, arg);
     if (!ParseBlock(text, args.block_x, args.block_y)) {
-      Fail(2, "block задаётся как BxBy, например 16x16");
+      Fail(2, "block задаётся как <Bx>x<By>, например 16x16");
     }
   } else if (arg == "--repeats") {
     args.repeats = ParseInt(NeedValue(argc, argv, index, arg));
@@ -222,6 +235,9 @@ void Validate(const Args& args) {
   }
   if (args.output.empty()) {
     Fail(2, "нужен аргумент --output");
+  }
+  if (args.synthetic && !args.input.empty()) {
+    Fail(2, "нельзя одновременно задать --input и --synthetic");
   }
   if (!args.synthetic && args.input.empty()) {
     Fail(2, "нужны аргументы --input и --output");
@@ -259,52 +275,30 @@ void FillSynthetic(Image& image, int width, int height) {
 }
 
 float LoadImage(const Args& args, Image& image) {
-  return MeasureHostMs([&]() {
-    if (args.synthetic) {
-      FillSynthetic(image, args.width, args.height);
-      return;
-    }
+  const auto start_time = std::chrono::steady_clock::now();
+  if (args.synthetic) {
+    FillSynthetic(image, args.width, args.height);
+  } else {
     std::string error;
     if (!LoadPng(args.input, image, error)) {
       Fail(2, error);
     }
-  });
+  }
+  const auto end_time = std::chrono::steady_clock::now();
+  return std::chrono::duration<float, std::milli>(end_time - start_time)
+      .count();
 }
 
 float WriteImage(const Args& args, const Image& image,
                  const std::vector<std::uint8_t>& edges) {
-  return MeasureHostMs([&]() {
-    std::string error;
-    if (!SaveGrayPng(args.output, edges, image.width, image.height, error)) {
-      Fail(1, error);
-    }
-  });
-}
-
-struct Buffers {
-  std::uint8_t* src = nullptr;
-  std::uint8_t* gray = nullptr;
-  std::uint8_t* edges = nullptr;
-};
-
-void Allocate(Buffers& buf, const Image& image) {
-  const std::size_t pixels =
-      static_cast<std::size_t>(image.width) * image.height;
-  CheckCuda(cudaMalloc(&buf.src, pixels * image.channels));
-  CheckCuda(cudaMalloc(&buf.edges, pixels));
-  if (image.channels == 1) {
-    buf.gray = buf.src;
-    return;
+  const auto start_time = std::chrono::steady_clock::now();
+  std::string error;
+  if (!SaveGrayPng(args.output, edges, image.width, image.height, error)) {
+    Fail(1, error);
   }
-  CheckCuda(cudaMalloc(&buf.gray, pixels));
-}
-
-void Release(Buffers& buf) {
-  if (buf.gray != buf.src) {
-    cudaFree(buf.gray);
-  }
-  cudaFree(buf.edges);
-  cudaFree(buf.src);
+  const auto end_time = std::chrono::steady_clock::now();
+  return std::chrono::duration<float, std::milli>(end_time - start_time)
+      .count();
 }
 
 void LaunchFilter(const Args& args, const std::uint8_t* gray,
@@ -320,59 +314,60 @@ void LaunchFilter(const Args& args, const std::uint8_t* gray,
   LaunchSobelGlobal(gray, edges, width, height, args.block_x, args.block_y);
 }
 
-template <typename Fn>
-float TimeCalls(GpuTimer& timer, const Args& args, Fn&& fn) {
-  if (!args.bench) {
-    fn();
+void RunSimple(const Args& args, const Image& image,
+               std::vector<std::uint8_t>& edges) {
+  const std::size_t pixel_count = edges.size();
+  DeviceBuffer<std::uint8_t> d_input(image.pixels.size());
+  DeviceBuffer<std::uint8_t> d_gray(image.channels == 3 ? pixel_count : 0);
+  DeviceBuffer<std::uint8_t> d_edges(pixel_count);
+
+  d_input.Upload(image.pixels.data());
+  const std::uint8_t* gray = d_input.data;
+  if (image.channels == 3) {
+    LaunchGrayscale(d_input.data, d_gray.data, image.width, image.height);
     CheckCuda(cudaGetLastError());
-    CheckCuda(cudaDeviceSynchronize());
-    return 0.f;
+    gray = d_gray.data;
   }
-  return MeasureMedian(timer, args.repeats, [&]() {
-    fn();
-    CheckCuda(cudaGetLastError());
-  });
+  LaunchFilter(args, gray, d_edges.data, image.width, image.height);
+  CheckCuda(cudaGetLastError());
+  d_edges.Download(edges.data());
 }
 
-void RunGray(const Args& args, const Image& image, Buffers& buf,
-             GpuTimer& timer, Timings& timings) {
-  if (image.channels == 1) {
-    return;
-  }
-  timings.gray_ms = TimeCalls(timer, args, [&]() {
-    LaunchGrayscale(buf.src, buf.gray, image.width, image.height);
-  });
-}
+void RunBench(const Args& args, const Image& image,
+              std::vector<std::uint8_t>& edges, Timings& timings) {
+  const std::size_t pixel_count = edges.size();
+  DeviceBuffer<std::uint8_t> d_input(image.pixels.size());
+  DeviceBuffer<std::uint8_t> d_gray(image.channels == 3 ? pixel_count : 0);
+  DeviceBuffer<std::uint8_t> d_edges(pixel_count);
 
-void RunSobel(const Args& args, const Image& image, Buffers& buf,
-              GpuTimer& timer, Timings& timings) {
-  const std::size_t bytes =
-      static_cast<std::size_t>(image.width) * image.height;
-  if (image.width < 3 || image.height < 3) {
-    CheckCuda(cudaMemset(buf.edges, 0, bytes));
-    return;
-  }
-  timings.kernel_ms = TimeCalls(timer, args, [&]() {
-    LaunchFilter(args, buf.gray, buf.edges, image.width, image.height);
-  });
-}
+  cudaEvent_t start = nullptr;
+  cudaEvent_t stop = nullptr;
+  CheckCuda(cudaEventCreate(&start));
+  CheckCuda(cudaEventCreate(&stop));
 
-void RunDevice(const Args& args, const Image& image,
-               std::vector<std::uint8_t>& edges, Timings& timings) {
-  Buffers buf;
-  Allocate(buf, image);
-  GpuTimer timer;
-  timings.h2d_ms = timer.Measure([&]() {
-    CheckCuda(cudaMemcpy(buf.src, image.pixels.data(), image.pixels.size(),
-                         cudaMemcpyHostToDevice));
+  CheckCuda(cudaEventRecord(start));
+  d_input.Upload(image.pixels.data());
+  CheckCuda(cudaEventRecord(stop));
+  timings.h2d_ms = ElapsedMs(start, stop);
+
+  const std::uint8_t* gray = d_input.data;
+  if (image.channels == 3) {
+    timings.gray_ms = MeasureMedianMs(start, stop, args.repeats, [&]() {
+      LaunchGrayscale(d_input.data, d_gray.data, image.width, image.height);
+    });
+    gray = d_gray.data;
+  }
+  timings.kernel_ms = MeasureMedianMs(start, stop, args.repeats, [&]() {
+    LaunchFilter(args, gray, d_edges.data, image.width, image.height);
   });
-  RunGray(args, image, buf, timer, timings);
-  RunSobel(args, image, buf, timer, timings);
-  timings.d2h_ms = timer.Measure([&]() {
-    CheckCuda(cudaMemcpy(edges.data(), buf.edges, edges.size(),
-                         cudaMemcpyDeviceToHost));
-  });
-  Release(buf);
+
+  CheckCuda(cudaEventRecord(start));
+  d_edges.Download(edges.data());
+  CheckCuda(cudaEventRecord(stop));
+  timings.d2h_ms = ElapsedMs(start, stop);
+
+  CheckCuda(cudaEventDestroy(stop));
+  CheckCuda(cudaEventDestroy(start));
 }
 
 void PrintSummary(const Args& args, const Image& image,
@@ -394,9 +389,14 @@ int main(int argc, char** argv) {
   Image image;
   Timings timings;
   timings.read_ms = LoadImage(args, image);
-  std::vector<std::uint8_t> edges(static_cast<std::size_t>(image.width) *
-                                  image.height);
-  RunDevice(args, image, edges, timings);
+  const std::size_t pixel_count =
+      static_cast<std::size_t>(image.width) * image.height;
+  std::vector<std::uint8_t> edges(pixel_count);
+  if (args.bench) {
+    RunBench(args, image, edges, timings);
+  } else {
+    RunSimple(args, image, edges);
+  }
   timings.write_ms = WriteImage(args, image, edges);
   if (args.bench) {
     PrintSummary(args, image, timings);

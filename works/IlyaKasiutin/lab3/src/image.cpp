@@ -2,13 +2,14 @@
 
 #include <lodepng.h>
 
+#include <limits>
 #include <string>
 #include <vector>
 
 namespace {
 
 int ChannelCount(const LodePNGColorMode& color) {
-  if (color.bitdepth != 8 || color.key_defined != 0) {
+  if (color.bitdepth != 8) {
     return 0;
   }
   if (color.colortype == LCT_GREY) {
@@ -28,9 +29,9 @@ bool Rejected(const std::string& path, std::string& error) {
 }  // namespace
 
 bool LoadPng(const std::string& path, Image& image, std::string& error) {
-  std::vector<unsigned char> file;
-  unsigned err = lodepng::load_file(file, path);
-  if (err != 0) {
+  std::vector<unsigned char> file_bytes;
+  unsigned status = lodepng::load_file(file_bytes, path);
+  if (status != 0) {
     error = "не удалось открыть входной файл: " + path;
     return false;
   }
@@ -38,34 +39,31 @@ bool LoadPng(const std::string& path, Image& image, std::string& error) {
   unsigned width = 0;
   unsigned height = 0;
   lodepng::State state;
-  err = lodepng_inspect(&width, &height, &state, file.data(), file.size());
-  if (err != 0) {
+  status = lodepng_inspect(&width, &height, &state, file_bytes.data(),
+                           file_bytes.size());
+  if (status != 0) {
     error = "не PNG: " + path;
     return false;
   }
+
   const int channels = ChannelCount(state.info_png.color);
-  if (channels == 0) {
+  const auto max_dimension =
+      static_cast<unsigned>(std::numeric_limits<int>::max());
+  if (channels == 0 || width == 0 || height == 0 || width > max_dimension ||
+      height > max_dimension) {
     return Rejected(path, error);
   }
 
   state.info_raw.colortype = state.info_png.color.colortype;
   state.info_raw.bitdepth = 8;
-  err = lodepng::decode(image.pixels, width, height, state, file);
-  if (err != 0 || ChannelCount(state.info_png.color) == 0) {
-    return Rejected(path, error);
-  }
-  if (width > 0x7fffffffu || height > 0x7fffffffu) {
+  status = lodepng::decode(image.pixels, width, height, state, file_bytes);
+  if (status != 0 || state.info_png.color.key_defined != 0) {
     return Rejected(path, error);
   }
 
   image.width = static_cast<int>(width);
   image.height = static_cast<int>(height);
   image.channels = channels;
-  const std::size_t count =
-      static_cast<std::size_t>(image.width) * image.height * channels;
-  if (image.pixels.size() != count) {
-    return Rejected(path, error);
-  }
   return true;
 }
 
@@ -79,13 +77,14 @@ bool SaveGrayPng(const std::string& path,
   state.info_png.color.bitdepth = 8;
   state.encoder.auto_convert = 0;
 
-  std::vector<unsigned char> png;
-  unsigned err = lodepng::encode(png, pixels, static_cast<unsigned>(width),
-                                 static_cast<unsigned>(height), state);
-  if (err == 0) {
-    err = lodepng::save_file(png, path);
+  std::vector<unsigned char> png_bytes;
+  unsigned status =
+      lodepng::encode(png_bytes, pixels, static_cast<unsigned>(width),
+                      static_cast<unsigned>(height), state);
+  if (status == 0) {
+    status = lodepng::save_file(png_bytes, path);
   }
-  if (err != 0) {
+  if (status != 0) {
     error = "не удалось открыть файл результата: " + path;
     return false;
   }

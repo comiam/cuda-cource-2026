@@ -2,32 +2,55 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 
 #include "kernels.h"
 
 namespace {
 
 __device__ std::size_t RowIndex(int row, int col, int width) {
-  return static_cast<std::size_t>(row) * static_cast<std::size_t>(width) +
-         static_cast<std::size_t>(col);
+  return static_cast<std::size_t>(row) * width + col;
 }
 
-__device__ std::uint8_t SobelWindow(int m00, int m01, int m02, int m10, int m12,
-                                    int m20, int m21, int m22) {
-  const int gx = -m00 + m02 - 2 * m10 + 2 * m12 - m20 + m22;
-  const int gy = -m00 - 2 * m01 - m02 + m20 + 2 * m21 + m22;
-  const float sum = static_cast<float>(gx * gx + gy * gy);
-  const int rounded = static_cast<int>(floorf(sqrtf(sum) + 0.5f));
+__device__ std::uint8_t SobelWindow(int top_left, int top, int top_right,
+                                    int left, int right, int bottom_left,
+                                    int bottom, int bottom_right) {
+  const int gx =
+      -top_left + top_right - 2 * left + 2 * right - bottom_left + bottom_right;
+  const int gy =
+      -top_left - 2 * top - top_right + bottom_left + 2 * bottom + bottom_right;
+  const float magnitude_sq = static_cast<float>(gx * gx + gy * gy);
+  const int rounded = static_cast<int>(floorf(sqrtf(magnitude_sq) + 0.5f));
   return static_cast<std::uint8_t>(rounded > 255 ? 255 : rounded);
 }
 
 __device__ std::uint8_t PixelOrZero(const std::uint8_t* gray, int width,
                                     int height, int x, int y) {
-  if (static_cast<unsigned>(x) >= static_cast<unsigned>(width) ||
-      static_cast<unsigned>(y) >= static_cast<unsigned>(height)) {
+  if (x < 0 || x >= width || y < 0 || y >= height) {
     return 0;
   }
   return gray[RowIndex(y, x, width)];
+}
+
+template <int TileWidth>
+__device__ __forceinline__ void StorePixel(const std::uint8_t tile[][TileWidth],
+                                           std::uint8_t* edges, int width,
+                                           int height, int x, int y,
+                                           int local_x, int local_y) {
+  if (x >= width || y >= height) {
+    return;
+  }
+  const std::size_t index = RowIndex(y, x, width);
+  if (x == 0 || y == 0 || x + 1 == width || y + 1 == height) {
+    edges[index] = 0;
+    return;
+  }
+  edges[index] =
+      SobelWindow(tile[local_y - 1][local_x - 1], tile[local_y - 1][local_x],
+                  tile[local_y - 1][local_x + 1], tile[local_y][local_x - 1],
+                  tile[local_y][local_x + 1], tile[local_y + 1][local_x - 1],
+                  tile[local_y + 1][local_x], tile[local_y + 1][local_x + 1]);
 }
 
 __global__ void Grayscale(const std::uint8_t* rgb, std::uint8_t* gray,
@@ -39,9 +62,9 @@ __global__ void Grayscale(const std::uint8_t* rgb, std::uint8_t* gray,
   }
   const std::size_t index = RowIndex(y, x, width);
   const std::uint8_t* pixel = rgb + index * 3;
-  const int value =
+  const int gray_value =
       (299 * pixel[0] + 587 * pixel[1] + 114 * pixel[2] + 500) / 1000;
-  gray[index] = static_cast<std::uint8_t>(value);
+  gray[index] = static_cast<std::uint8_t>(gray_value);
 }
 
 __global__ void SobelGlobal(const std::uint8_t* gray, std::uint8_t* edges,
@@ -56,24 +79,24 @@ __global__ void SobelGlobal(const std::uint8_t* gray, std::uint8_t* edges,
     edges[index] = 0;
     return;
   }
-  const std::uint8_t* mid = gray + index;
-  const int row = width;
-  edges[index] = SobelWindow(mid[-row - 1], mid[-row], mid[-row + 1], mid[-1],
-                             mid[1], mid[row - 1], mid[row], mid[row + 1]);
+  const std::uint8_t* center = gray + index;
+  edges[index] = SobelWindow(
+      center[-width - 1], center[-width], center[-width + 1], center[-1],
+      center[1], center[width - 1], center[width], center[width + 1]);
 }
 
-template <int BX, int BY>
+template <int BlockWidth, int BlockHeight>
 __global__ void SobelShared(const std::uint8_t* gray, std::uint8_t* edges,
                             int width, int height) {
-  constexpr int tile_width = BX + 2;
-  constexpr int tile_height = BY + 2;
+  constexpr int tile_width = BlockWidth + 2;
+  constexpr int tile_height = BlockHeight + 2;
   __shared__ std::uint8_t tile[tile_height][tile_width];
 
-  const int origin_x = blockIdx.x * BX;
-  const int origin_y = blockIdx.y * BY;
-  const int tid = threadIdx.y * BX + threadIdx.x;
-  const int threads = BX * BY;
-  for (int cell = tid; cell < tile_width * tile_height; cell += threads) {
+  const int origin_x = blockIdx.x * BlockWidth;
+  const int origin_y = blockIdx.y * BlockHeight;
+  const int thread_index = threadIdx.y * BlockWidth + threadIdx.x;
+  for (int cell = thread_index; cell < tile_width * tile_height;
+       cell += BlockWidth * BlockHeight) {
     const int local_y = cell / tile_width;
     const int local_x = cell - local_y * tile_width;
     tile[local_y][local_x] = PixelOrZero(
@@ -81,63 +104,34 @@ __global__ void SobelShared(const std::uint8_t* gray, std::uint8_t* edges,
   }
   __syncthreads();
 
-  const int x = origin_x + threadIdx.x;
-  const int y = origin_y + threadIdx.y;
-  if (x >= width || y >= height) {
-    return;
-  }
-  const std::size_t index = RowIndex(y, x, width);
-  if (x == 0 || y == 0 || x + 1 == width || y + 1 == height) {
-    edges[index] = 0;
-    return;
-  }
-  const int ly = threadIdx.y + 1;
-  const int lx = threadIdx.x + 1;
-  edges[index] =
-      SobelWindow(tile[ly - 1][lx - 1], tile[ly - 1][lx], tile[ly - 1][lx + 1],
-                  tile[ly][lx - 1], tile[ly][lx + 1], tile[ly + 1][lx - 1],
-                  tile[ly + 1][lx], tile[ly + 1][lx + 1]);
+  StorePixel<tile_width>(tile, edges, width, height, origin_x + threadIdx.x,
+                         origin_y + threadIdx.y, threadIdx.x + 1,
+                         threadIdx.y + 1);
 }
 
-template <int BX, int BY>
+template <int BlockWidth, int BlockHeight>
 void LaunchShared(const std::uint8_t* gray, std::uint8_t* edges, int width,
                   int height) {
-  const dim3 block(BX, BY);
-  const dim3 grid((width + BX - 1) / BX, (height + BY - 1) / BY);
-  SobelShared<BX, BY><<<grid, block>>>(gray, edges, width, height);
+  const dim3 block(BlockWidth, BlockHeight);
+  const dim3 grid((width + BlockWidth - 1) / BlockWidth,
+                  (height + BlockHeight - 1) / BlockHeight);
+  SobelShared<BlockWidth, BlockHeight>
+      <<<grid, block>>>(gray, edges, width, height);
 }
 
-template <int TW>
-__device__ __forceinline__ void StorePixel(const std::uint8_t tile[][TW],
-                                           std::uint8_t* edges, int width,
-                                           int height, int x, int y, int lx,
-                                           int ly) {
-  if (x >= width || y >= height) {
-    return;
-  }
-  const std::size_t index = RowIndex(y, x, width);
-  if (x == 0 || y == 0 || x + 1 == width || y + 1 == height) {
-    edges[index] = 0;
-    return;
-  }
-  edges[index] =
-      SobelWindow(tile[ly - 1][lx - 1], tile[ly - 1][lx], tile[ly - 1][lx + 1],
-                  tile[ly][lx - 1], tile[ly][lx + 1], tile[ly + 1][lx - 1],
-                  tile[ly + 1][lx], tile[ly + 1][lx + 1]);
-}
-
-template <int BX, int BY>
+template <int BlockWidth, int BlockHeight>
 __global__ void SobelRows(const std::uint8_t* gray, std::uint8_t* edges,
                           int width, int height) {
-  constexpr int out_height = BY * 2;
-  constexpr int tile_width = BX + 2;
-  constexpr int tile_height = out_height + 2;
+  constexpr int output_height = BlockHeight * 2;
+  constexpr int tile_width = BlockWidth + 2;
+  constexpr int tile_height = output_height + 2;
   __shared__ std::uint8_t tile[tile_height][tile_width];
 
-  const int origin_x = blockIdx.x * BX;
-  const int origin_y = blockIdx.y * out_height;
-  const int tid = threadIdx.y * BX + threadIdx.x;
-  for (int cell = tid; cell < tile_width * tile_height; cell += BX * BY) {
+  const int origin_x = blockIdx.x * BlockWidth;
+  const int origin_y = blockIdx.y * output_height;
+  const int thread_index = threadIdx.y * BlockWidth + threadIdx.x;
+  for (int cell = thread_index; cell < tile_width * tile_height;
+       cell += BlockWidth * BlockHeight) {
     const int local_y = cell / tile_width;
     const int local_x = cell - local_y * tile_width;
     tile[local_y][local_x] = PixelOrZero(
@@ -146,22 +140,29 @@ __global__ void SobelRows(const std::uint8_t* gray, std::uint8_t* edges,
   __syncthreads();
 
   const int x = origin_x + threadIdx.x;
-  const int lx = threadIdx.x + 1;
+  const int local_x = threadIdx.x + 1;
   const int local_row = threadIdx.y * 2;
   StorePixel<tile_width>(tile, edges, width, height, x, origin_y + local_row,
-                         lx, local_row + 1);
+                         local_x, local_row + 1);
   StorePixel<tile_width>(tile, edges, width, height, x,
-                         origin_y + local_row + 1, lx, local_row + 2);
+                         origin_y + local_row + 1, local_x, local_row + 2);
 }
 
-template <int BX, int BY>
+template <int BlockWidth, int BlockHeight>
 void LaunchRows(const std::uint8_t* gray, std::uint8_t* edges, int width,
                 int height) {
-  constexpr int out_height = BY * 2;
-  const dim3 block(BX, BY);
-  const dim3 grid((width + BX - 1) / BX,
-                  (height + out_height - 1) / out_height);
-  SobelRows<BX, BY><<<grid, block>>>(gray, edges, width, height);
+  constexpr int output_height = BlockHeight * 2;
+  const dim3 block(BlockWidth, BlockHeight);
+  const dim3 grid((width + BlockWidth - 1) / BlockWidth,
+                  (height + output_height - 1) / output_height);
+  SobelRows<BlockWidth, BlockHeight>
+      <<<grid, block>>>(gray, edges, width, height);
+}
+
+[[noreturn]] void InvalidBlock(int block_x, int block_y) {
+  std::fprintf(stderr, "неподдерживаемый размер блока: %dx%d\n", block_x,
+               block_y);
+  std::exit(2);
 }
 
 }  // namespace
@@ -190,8 +191,10 @@ void LaunchSobelShared(const std::uint8_t* gray, std::uint8_t* edges, int width,
     LaunchShared<16, 16>(gray, edges, width, height);
   } else if (block_x == 32 && block_y == 8) {
     LaunchShared<32, 8>(gray, edges, width, height);
-  } else {
+  } else if (block_x == 32 && block_y == 16) {
     LaunchShared<32, 16>(gray, edges, width, height);
+  } else {
+    InvalidBlock(block_x, block_y);
   }
 }
 
@@ -203,7 +206,9 @@ void LaunchSobelRows(const std::uint8_t* gray, std::uint8_t* edges, int width,
     LaunchRows<16, 16>(gray, edges, width, height);
   } else if (block_x == 32 && block_y == 8) {
     LaunchRows<32, 8>(gray, edges, width, height);
-  } else {
+  } else if (block_x == 32 && block_y == 16) {
     LaunchRows<32, 16>(gray, edges, width, height);
+  } else {
+    InvalidBlock(block_x, block_y);
   }
 }
