@@ -57,7 +57,8 @@ bool ReadInput(const std::string& path, float& alpha,
 __global__ void VectorOps(const float2* input, float3* output, std::size_t size,
                           float alpha, bool strided) {
   const unsigned int lane = threadIdx.x;
-  const unsigned int offset = strided ? (lane % 16) * 16 + lane / 16 : lane;
+  // Transpose an 8-by-32 tile without changing which indices are visited.
+  const unsigned int offset = strided ? (lane % 8) * 32 + lane / 8 : lane;
   const std::size_t index =
       static_cast<std::size_t>(blockIdx.x) * block_size + offset;
   if (index < size) {
