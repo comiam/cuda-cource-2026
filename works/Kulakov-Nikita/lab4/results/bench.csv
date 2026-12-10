@@ -1,0 +1,9 @@
+batch,reduce,median_step_ms
+16,separate,0.0740145
+16,fused,0.068295
+32,separate,0.0739695
+32,fused,0.0673425
+64,separate,0.0723905
+64,fused,0.0690975
+128,separate,0.073284
+128,fused,0.06926

@@ -1,0 +1,34 @@
+[ok] GPU reduce vs Thrust: 0 failures
+[ok] forward hidden vs PyTorch: max_abs_error=7.801e-08, tol=1.0e-06
+[ok] forward output vs PyTorch: max_abs_error=5.403e-08, tol=1.0e-06
+[ok] MSE vs PyTorch: max_abs_error=1.061e-08, tol=1.0e-06
+[ok] analytic gradient vs PyTorch: max_abs_error=3.283e-08, tol=1.0e-06
+[ok] SGD weights vs PyTorch: max_abs_error=2.889e-08, tol=1.0e-06
+[ok] finite difference vs analytic gradient: max_abs_error=1.068e-05, tol=2.0e-04
+[ok] hidden layer gradient is nonzero: max_abs=7.764e-02
+GPU: Quadro RTX 6000
+CUDA driver/runtime: 13010/13010
+cuDNN version: 92600
+train points=1000 batch=32 epochs=500 batches_per_epoch=32 lr=0.1 seed=2026
+baseline train_mse=0.4770866 initial train_mse=0.2274774
+epoch=100 train_mse=0.0007729075 val_mse=0.0006345079
+epoch=200 train_mse=0.002429236 val_mse=0.002587188
+epoch=300 train_mse=0.0001273184 val_mse=0.0001209018
+epoch=400 train_mse=0.0005599133 val_mse=0.000491084
+epoch=500 train_mse=4.163718e-05 val_mse=3.540761e-05
+final train_mse=4.163718e-05 val_mse=3.540761e-05
+training_ms=1039.328
+checkpoint=/home/jovyan/.tmp/tmppiig47qs/run/model.ckpt
+[ok] default training: checkpoint=/home/jovyan/.tmp/tmppiig47qs/run/model.ckpt
+[ok] eval with and without --mode: byte comparison
+[ok] finite prediction per test row: count=1000
+[ok] untrained network test MSE: 2.362e-01
+[ok] test MSE <= 20% of constant baseline: test=4.376e-05, constant=5.001e-01
+[ok] last incomplete mini-batch: 100 rows / batch 32 -> 4 batches
+[ok] small-set overfit: final train_mse=2.622e-13
+[ok] --help: exit code 0
+[ok] missing arguments: exit code 2
+[ok] unknown mode: exit code 2
+[ok] missing checkpoint: exit code 2
+[ok] empty checkpoint: exit code 2
+0 failures
