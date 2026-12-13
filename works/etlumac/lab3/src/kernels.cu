@@ -79,16 +79,38 @@ __global__ void SobelGlobalKernel(const unsigned char* input,
                  input[(y + 1) * width + x], input[(y + 1) * width + (x + 1)]);
 }
 
+// Грузит в shared-тайл прямоугольник kBlockX x (kBlockY * kRows) пикселей
+// картинки плюс рамку в 1 пиксель вокруг. Без деления и остатка: столбец
+// тела тайла всегда совпадает со столбцом потока (threadIdx.x), а строки
+// идут с шагом kBlockY, пока не заполнят весь tile_height (заодно покрывает
+// верхнюю и нижнюю строки рамки, так как r начинается с 0, а
+// source_y = y0 - 1 + r). Левый и правый столбцы рамки грузят отдельно,
+// силами только первых двух потоков каждой "полосы" блока.
+template <int kBlockX, int kBlockY, int kRows>
+__device__ void LoadTile(const unsigned char* input, int width, int height,
+                         int x, int y0,
+                         unsigned char tile[kBlockY * kRows + 2][kBlockX + 2]) {
+  constexpr int tile_width = kBlockX + 2;
+  constexpr int tile_height = kBlockY * kRows + 2;
+
+  for (int r = threadIdx.y; r < tile_height; r += kBlockY) {
+    int source_y = y0 - 1 + r;
+    tile[r][threadIdx.x + 1] = LoadPixel(input, x, source_y, width, height);
+  }
+
+  if (threadIdx.x < 2) {
+    int col = threadIdx.x == 0 ? 0 : tile_width - 1;
+    int source_x = blockIdx.x * kBlockX + (threadIdx.x == 0 ? -1 : kBlockX);
+    for (int r = threadIdx.y; r < tile_height; r += kBlockY) {
+      int source_y = y0 - 1 + r;
+      tile[r][col] = LoadPixel(input, source_x, source_y, width, height);
+    }
+  }
+}
+
 // Ядро shared: блок kBlockX x kBlockY потоков отвечает за прямоугольник
-// kBlockX x (kBlockY * kRows) выходных пикселей. Тайл в shared memory - этот
-// прямоугольник плюс рамка в 1 пиксель.
-//
-// Загрузка (в отличие от прежней версии) обходится без деления и остатка:
-// столбец тела тайла всегда совпадает со столбцом потока (threadIdx.x), а
-// строки идут с шагом kBlockY, пока не заполнят весь tile_height. Отдельно,
-// силами только первых двух потоков каждой "полосы", грузятся левый и правый
-// столбцы рамки (верх/низ рамки заполняются заодно с телом, потому что
-// строки тела как раз и начинаются на 1 раньше первой выходной строки).
+// kBlockX x (kBlockY * kRows) выходных пикселей. Тайл грузит LoadTile (см.
+// выше).
 //
 // После барьера каждый поток считает kRows своих пикселей подряд вниз по
 // столбцу, сдвигая окно 3 x 3 в регистрах: для следующего пикселя нужна
@@ -107,24 +129,7 @@ __global__ void SobelSharedKernel(const unsigned char* input,
   int x = blockIdx.x * kBlockX + threadIdx.x;
   int y0 = blockIdx.y * kBlockY * kRows;  // первая строка картинки у блока
 
-  // Тело тайла: столбец тайла = столбец потока (+1 из-за рамки), строки
-  // с шагом kBlockY. Заодно покрывает верхнюю и нижнюю строки рамки, так как
-  // r начинается с 0, а source_y = y0 - 1 + r.
-  for (int r = threadIdx.y; r < tile_height; r += kBlockY) {
-    int source_y = y0 - 1 + r;
-    tile[r][threadIdx.x + 1] = LoadPixel(input, x, source_y, width, height);
-  }
-
-  // Левый и правый столбцы рамки: ими занимаются только первые 2 потока
-  // каждой "полосы" блока (threadIdx.x == 0 или 1).
-  if (threadIdx.x < 2) {
-    int col = threadIdx.x == 0 ? 0 : tile_width - 1;
-    int source_x = blockIdx.x * kBlockX + (threadIdx.x == 0 ? -1 : kBlockX);
-    for (int r = threadIdx.y; r < tile_height; r += kBlockY) {
-      int source_y = y0 - 1 + r;
-      tile[r][col] = LoadPixel(input, source_x, source_y, width, height);
-    }
-  }
+  LoadTile<kBlockX, kBlockY, kRows>(input, width, height, x, y0, tile);
 
   // Все потоки блока (в том числе те, у кого нет выходного пикселя) доходят
   // до барьера: после него весь тайл готов к чтению.
