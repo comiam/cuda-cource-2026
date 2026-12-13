@@ -1,11 +1,11 @@
-// Замер времени ядер Собеля: global, shared и shared_opt, разные размеры
-// картинки и блока. Мерим только ядро (cudaEvent). Выделение памяти и
-// копирования CPU <-> GPU в время не входят: картинка один раз копируется на
-// GPU до замеров. Для каждого варианта: 3 первых запуска (прогрев) печатаем
-// отдельно, затем 20 замеряемых, по ним считаем медиану. Заодно каждый вариант
-// сверяется с результатом global 16x16. Без аргументов гоняет все варианты. Для
-// профилировщика можно запустить один:
-//   ./build/bench <размер> <global|shared|shared_opt> <block_x> <block_y>
+// Замер времени ядер Собеля: global и shared, разные размеры картинки и
+// блока. Мерим только ядро (cudaEvent). Выделение памяти и копирования
+// CPU <-> GPU в время не входят: картинка один раз копируется на GPU до
+// замеров. Для каждого варианта: 3 первых запуска (прогрев) печатаем
+// отдельно, затем 20 замеряемых, по ним считаем медиану. Заодно каждый
+// вариант сверяется с результатом global 16x16. Без аргументов гоняет все
+// варианты. Для профилировщика можно запустить один:
+//   ./build/bench <размер> <global|shared> <block_x> <block_y>
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -32,20 +32,12 @@ void Check(cudaError_t err) {
 }
 
 const char* VariantName(SobelVariant variant) {
-  if (variant == SobelVariant::kShared) {
-    return "shared";
-  }
-  return variant == SobelVariant::kSharedOpt ? "shared_opt" : "global";
+  return variant == SobelVariant::kShared ? "shared" : "global";
 }
 
 SobelVariant ParseVariant(const char* name) {
-  if (std::strcmp(name, "shared") == 0) {
-    return SobelVariant::kShared;
-  }
-  if (std::strcmp(name, "shared_opt") == 0) {
-    return SobelVariant::kSharedOpt;
-  }
-  return SobelVariant::kGlobal;
+  return std::strcmp(name, "shared") == 0 ? SobelVariant::kShared
+                                          : SobelVariant::kGlobal;
 }
 
 double Median(std::vector<float> values) {
@@ -89,8 +81,8 @@ int main(int argc, char** argv) {
   std::vector<int> size_list(std::begin(sizes), std::end(sizes));
   std::vector<std::vector<int>> block_list = {
       {8, 8}, {16, 16}, {32, 8}, {32, 32}};
-  std::vector<SobelVariant> variant_list = {
-      SobelVariant::kGlobal, SobelVariant::kShared, SobelVariant::kSharedOpt};
+  std::vector<SobelVariant> variant_list = {SobelVariant::kGlobal,
+                                            SobelVariant::kShared};
   if (argc == 5) {
     size_list = {std::atoi(argv[1])};
     block_list = {{std::atoi(argv[3]), std::atoi(argv[4])}};

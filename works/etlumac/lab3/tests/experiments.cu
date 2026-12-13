@@ -1,12 +1,13 @@
-// Эксперименты вместо профилировщика: понять, куда уходит время в ядрах Собеля.
-// Сравниваем на одной картинке (блок 16 x 16):
-//   copy        - просто копирует картинку (нижняя граница: один байт на поток,
-//                 никакой математики)
+// Эксперименты вместо профилировщика: понять, куда уходит время в ядрах
+// Собеля. Сравниваем на одной картинке (блок 16 x 16, 8 строк на поток у
+// shared - те же параметры, что использует настоящее shared-ядро):
+//   copy        - просто копирует картинку (нижняя граница: один байт на
+//                 поток, никакой математики)
 //   global      - наше ядро global
-//   shared_load - shared-ядро без математики: грузит тайл с рамкой, ждёт на
-//                 барьере и записывает центральный пиксель
+//   shared_load - shared-ядро без математики: грузит тайл с рамкой (та же
+//                 построчная загрузка, что в настоящем shared), ждёт на
+//                 барьере и просто копирует свои пиксели из тайла
 //   shared      - наше ядро shared
-//   shared_opt  - оптимизированное shared: тайл грузится без цикла
 // Если global ~ copy, то математика почти ничего не стоит. Если shared_load ~
 // shared, то всё время уходит на загрузку тайла и барьер, а не на счёт.
 #include <cuda_runtime.h>
@@ -24,13 +25,26 @@ namespace {
 constexpr int warmup_runs = 3;
 constexpr int timed_runs = 20;
 constexpr int block_size = 16;
-constexpr int tile_size = block_size + 2;
+constexpr int rows_per_thread = 8;
+constexpr int tile_width = block_size + 2;
+constexpr int tile_height = block_size * rows_per_thread + 2;
 
 void Check(cudaError_t err) {
   if (err != cudaSuccess) {
     std::fprintf(stderr, "CUDA error: %s\n", cudaGetErrorString(err));
     std::exit(1);
   }
+}
+
+// Читает пиксель (x, y) из глобальной памяти, 0 за границей картинки. Копия
+// одноимённой функции из kernels.cu: там она лежит в анонимном namespace
+// другого файла, отсюда не видна.
+__device__ unsigned char LoadPixel(const unsigned char* input, int x, int y,
+                                   int width, int height) {
+  if (x < 0 || x >= width || y < 0 || y >= height) {
+    return 0;
+  }
+  return input[y * width + x];
 }
 
 // Просто копирует пиксель: один поток - один байт.
@@ -44,37 +58,41 @@ __global__ void CopyKernel(const unsigned char* input, unsigned char* output,
   output[y * width + x] = input[y * width + x];
 }
 
-// Загрузка тайла 18 x 18 с рамкой и барьер, как в настоящем shared-ядре, но
-// вместо Собеля просто записываем центральный пиксель тайла.
+// Та же построчная загрузка тайла, что в настоящем SobelSharedKernel (без
+// деления и остатка), но вместо Собеля просто копирует свои rows_per_thread
+// пикселей столбца из тайла в output.
 __global__ void SharedLoadKernel(const unsigned char* input,
                                  unsigned char* output, int width, int height) {
-  __shared__ unsigned char tile[tile_size][tile_size];
+  __shared__ unsigned char tile[tile_height][tile_width];
 
   int x = blockIdx.x * block_size + threadIdx.x;
-  int y = blockIdx.y * block_size + threadIdx.y;
-  int tile_x0 = blockIdx.x * block_size - 1;
-  int tile_y0 = blockIdx.y * block_size - 1;
+  int y0 = blockIdx.y * block_size * rows_per_thread;
 
-  int thread_id = threadIdx.y * block_size + threadIdx.x;
-  for (int i = thread_id; i < tile_size * tile_size;
-       i += block_size * block_size) {
-    int tile_row = i / tile_size;
-    int tile_col = i % tile_size;
-    int source_x = tile_x0 + tile_col;
-    int source_y = tile_y0 + tile_row;
-    if (source_x >= 0 && source_x < width && source_y >= 0 &&
-        source_y < height) {
-      tile[tile_row][tile_col] = input[source_y * width + source_x];
-    } else {
-      tile[tile_row][tile_col] = 0;
+  for (int r = threadIdx.y; r < tile_height; r += block_size) {
+    tile[r][threadIdx.x + 1] = LoadPixel(input, x, y0 - 1 + r, width, height);
+  }
+  if (threadIdx.x < 2) {
+    int col = threadIdx.x == 0 ? 0 : tile_width - 1;
+    int source_x =
+        blockIdx.x * block_size + (threadIdx.x == 0 ? -1 : block_size);
+    for (int r = threadIdx.y; r < tile_height; r += block_size) {
+      tile[r][col] = LoadPixel(input, source_x, y0 - 1 + r, width, height);
     }
   }
   __syncthreads();
 
-  if (x >= width || y >= height) {
+  if (x >= width) {
     return;
   }
-  output[y * width + x] = tile[threadIdx.y + 1][threadIdx.x + 1];
+#pragma unroll
+  for (int i = 0; i < rows_per_thread; ++i) {
+    int y = y0 + threadIdx.y * rows_per_thread + i;
+    if (y >= height) {
+      return;
+    }
+    output[y * width + x] =
+        tile[threadIdx.y * rows_per_thread + i + 1][threadIdx.x + 1];
+  }
 }
 
 // Время одного запуска (мс): launch запускает ядро, мерим cudaEvent.
@@ -128,13 +146,18 @@ int main() {
     Check(cudaMalloc(&d_output, bytes));
     Check(cudaMemcpy(d_input, input.data(), bytes, cudaMemcpyHostToDevice));
 
-    dim3 block(block_size, block_size);
-    dim3 grid((size + block_size - 1) / block_size,
-              (size + block_size - 1) / block_size);
+    dim3 copy_block(block_size, block_size);
+    dim3 copy_grid((size + block_size - 1) / block_size,
+                   (size + block_size - 1) / block_size);
+    dim3 shared_block(block_size, block_size);
+    int rows_per_block = block_size * rows_per_thread;
+    dim3 shared_grid((size + block_size - 1) / block_size,
+                     (size + rows_per_block - 1) / rows_per_block);
 
     Bench("copy", size, [&] {
-      return TimeLaunch(
-          [&] { CopyKernel<<<grid, block>>>(d_input, d_output, size, size); });
+      return TimeLaunch([&] {
+        CopyKernel<<<copy_grid, copy_block>>>(d_input, d_output, size, size);
+      });
     });
     Bench("global", size, [&] {
       return TimeSobelKernel(d_input, d_output, size, size,
@@ -142,16 +165,13 @@ int main() {
     });
     Bench("shared_load", size, [&] {
       return TimeLaunch([&] {
-        SharedLoadKernel<<<grid, block>>>(d_input, d_output, size, size);
+        SharedLoadKernel<<<shared_grid, shared_block>>>(d_input, d_output, size,
+                                                        size);
       });
     });
     Bench("shared", size, [&] {
       return TimeSobelKernel(d_input, d_output, size, size,
                              SobelVariant::kShared, block_size, block_size);
-    });
-    Bench("shared_opt", size, [&] {
-      return TimeSobelKernel(d_input, d_output, size, size,
-                             SobelVariant::kSharedOpt, block_size, block_size);
     });
     std::printf("\n");
 

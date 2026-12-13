@@ -12,6 +12,11 @@ namespace {
 // Размер блока по умолчанию: 16 x 16 (его использует SobelOnGpu).
 constexpr int default_block = 16;
 
+// Сколько пикселей одного столбца подряд считает один поток в shared-ядре.
+// Чем больше, тем меньше накладных расходов на тайл и барьер приходится на
+// один пиксель (см. комментарий перед SobelSharedKernel).
+constexpr int shared_rows = 8;
+
 // Проверка кода ошибки CUDA: при ошибке печатаем сообщение и выходим с кодом 1.
 void Check(cudaError_t err) {
   if (err != cudaSuccess) {
@@ -74,192 +79,143 @@ __global__ void SobelGlobalKernel(const unsigned char* input,
                  input[(y + 1) * width + x], input[(y + 1) * width + (x + 1)]);
 }
 
-// Ядро shared: блок kBlockX x kBlockY сначала вместе загружает в shared memory
-// кусок картинки (свои пиксели и рамку в 1 пиксель вокруг), потом каждый поток
-// считает свой пиксель из этого тайла. Для блока 16 x 16 тайл 18 x 18.
-template <int kBlockX, int kBlockY>
+// Ядро shared: блок kBlockX x kBlockY потоков отвечает за прямоугольник
+// kBlockX x (kBlockY * kRows) выходных пикселей. Тайл в shared memory - этот
+// прямоугольник плюс рамка в 1 пиксель.
+//
+// Загрузка (в отличие от прежней версии) обходится без деления и остатка:
+// столбец тела тайла всегда совпадает со столбцом потока (threadIdx.x), а
+// строки идут с шагом kBlockY, пока не заполнят весь tile_height. Отдельно,
+// силами только первых двух потоков каждой "полосы", грузятся левый и правый
+// столбцы рамки (верх/низ рамки заполняются заодно с телом, потому что
+// строки тела как раз и начинаются на 1 раньше первой выходной строки).
+//
+// После барьера каждый поток считает kRows своих пикселей подряд вниз по
+// столбцу, сдвигая окно 3 x 3 в регистрах: для следующего пикселя нужна
+// только новая нижняя строка окна, а не вся окрестность заново. Это и даёт
+// выигрыш по сравнению с прежней версией (там каждый поток считал ровно один
+// пиксель, и накладные расходы на тайл с барьером делились на меньшее число
+// пикселей).
+template <int kBlockX, int kBlockY, int kRows>
 __global__ void SobelSharedKernel(const unsigned char* input,
                                   unsigned char* output, int width,
                                   int height) {
   constexpr int tile_width = kBlockX + 2;
-  constexpr int tile_height = kBlockY + 2;
+  constexpr int tile_height = kBlockY * kRows + 2;
   __shared__ unsigned char tile[tile_height][tile_width];
 
   int x = blockIdx.x * kBlockX + threadIdx.x;
-  int y = blockIdx.y * kBlockY + threadIdx.y;
+  int y0 = blockIdx.y * kBlockY * kRows;  // первая строка картинки у блока
 
-  // Координаты в картинке левого верхнего угла тайла (с учётом рамки).
-  int tile_x0 = blockIdx.x * kBlockX - 1;
-  int tile_y0 = blockIdx.y * kBlockY - 1;
+  // Тело тайла: столбец тайла = столбец потока (+1 из-за рамки), строки
+  // с шагом kBlockY. Заодно покрывает верхнюю и нижнюю строки рамки, так как
+  // r начинается с 0, а source_y = y0 - 1 + r.
+  for (int r = threadIdx.y; r < tile_height; r += kBlockY) {
+    int source_y = y0 - 1 + r;
+    tile[r][threadIdx.x + 1] = LoadPixel(input, x, source_y, width, height);
+  }
 
-  // Загрузка: клеток в тайле больше, чем потоков в блоке. Поток берёт клетку
-  // со своим номером, потом ещё одну через kBlockX * kBlockY и так далее, пока
-  // клетки не кончатся. Клетки за границей картинки заполняем нулями.
-  int thread_id = threadIdx.y * kBlockX + threadIdx.x;
-  for (int i = thread_id; i < tile_width * tile_height;
-       i += kBlockX * kBlockY) {
-    int tile_row = i / tile_width;
-    int tile_col = i % tile_width;
-    int source_x = tile_x0 + tile_col;
-    int source_y = tile_y0 + tile_row;
-    if (source_x >= 0 && source_x < width && source_y >= 0 &&
-        source_y < height) {
-      tile[tile_row][tile_col] = input[source_y * width + source_x];
-    } else {
-      tile[tile_row][tile_col] = 0;
+  // Левый и правый столбцы рамки: ими занимаются только первые 2 потока
+  // каждой "полосы" блока (threadIdx.x == 0 или 1).
+  if (threadIdx.x < 2) {
+    int col = threadIdx.x == 0 ? 0 : tile_width - 1;
+    int source_x = blockIdx.x * kBlockX + (threadIdx.x == 0 ? -1 : kBlockX);
+    for (int r = threadIdx.y; r < tile_height; r += kBlockY) {
+      int source_y = y0 - 1 + r;
+      tile[r][col] = LoadPixel(input, source_x, source_y, width, height);
     }
   }
 
-  // Все потоки блока (в том числе те, у кого нет выходного пикселя) доходят до
-  // барьера: после него весь тайл готов к чтению.
+  // Все потоки блока (в том числе те, у кого нет выходного пикселя) доходят
+  // до барьера: после него весь тайл готов к чтению.
   __syncthreads();
 
-  if (x >= width || y >= height) {
+  if (x >= width) {
     return;
   }
 
-  // На внешней рамке результат равен нулю.
-  if (x == 0 || y == 0 || x == width - 1 || y == height - 1) {
-    output[y * width + x] = 0;
-    return;
-  }
-
-  // Положение пикселя (x, y) внутри тайла: сдвиг на 1 из-за рамки.
-  int row = threadIdx.y + 1;
+  // Окно 3 x 3 для первого из kRows пикселей этого потока: верхняя и средняя
+  // строки тайла. Нижняя строка читается уже в цикле, на каждом шаге - новая.
   int col = threadIdx.x + 1;
-  output[y * width + x] = SobelValue(
-      tile[row - 1][col - 1], tile[row - 1][col], tile[row - 1][col + 1],
-      tile[row][col - 1], tile[row][col + 1], tile[row + 1][col - 1],
-      tile[row + 1][col], tile[row + 1][col + 1]);
-}
+  int first_row = threadIdx.y * kRows + 1;
+  int top_left = tile[first_row - 1][col - 1];
+  int top = tile[first_row - 1][col];
+  int top_right = tile[first_row - 1][col + 1];
+  int mid_left = tile[first_row][col - 1];
+  int mid = tile[first_row][col];
+  int mid_right = tile[first_row][col + 1];
 
-// Вспомогательная функция для SobelSharedOptKernel: кладёт в тайл рамку
-// (верхнюю/нижнюю строки, левый/правый столбцы) и четыре угла вокруг пикселя
-// потока. Вынесена отдельно, чтобы само ядро оставалось коротким — логика и
-// результат те же, что были внутри ядра.
-template <int kBlockX, int kBlockY>
-__device__ __forceinline__ void LoadHalo(
-    const unsigned char* input, int x, int y, int width, int height, int row,
-    int col, bool first_row, bool last_row, bool first_col, bool last_col,
-    unsigned char tile[kBlockY + 2][kBlockX + 2]) {
-  // Рамка: верхняя и нижняя строки, левый и правый столбцы.
-  if (first_row) {
-    tile[0][col] = LoadPixel(input, x, y - 1, width, height);
-  }
-  if (last_row) {
-    tile[kBlockY + 1][col] = LoadPixel(input, x, y + 1, width, height);
-  }
-  if (first_col) {
-    tile[row][0] = LoadPixel(input, x - 1, y, width, height);
-  }
-  if (last_col) {
-    tile[row][kBlockX + 1] = LoadPixel(input, x + 1, y, width, height);
-  }
+#pragma unroll
+  for (int i = 0; i < kRows; ++i) {
+    int y = y0 + threadIdx.y * kRows + i;
+    if (y >= height) {
+      return;
+    }
+    int row = first_row + i + 1;
+    int bottom_left = tile[row][col - 1];
+    int bottom = tile[row][col];
+    int bottom_right = tile[row][col + 1];
 
-  // Углы рамки.
-  if (first_row && first_col) {
-    tile[0][0] = LoadPixel(input, x - 1, y - 1, width, height);
-  }
-  if (first_row && last_col) {
-    tile[0][kBlockX + 1] = LoadPixel(input, x + 1, y - 1, width, height);
-  }
-  if (last_row && first_col) {
-    tile[kBlockY + 1][0] = LoadPixel(input, x - 1, y + 1, width, height);
-  }
-  if (last_row && last_col) {
-    tile[kBlockY + 1][kBlockX + 1] =
-        LoadPixel(input, x + 1, y + 1, width, height);
+    // На внешней рамке результат равен нулю.
+    if (x == 0 || y == 0 || x == width - 1 || y == height - 1) {
+      output[y * width + x] = 0;
+    } else {
+      output[y * width + x] =
+          SobelValue(top_left, top, top_right, mid_left, mid_right, bottom_left,
+                     bottom, bottom_right);
+    }
+
+    // Окно съезжает на одну строку вниз: низ становится серединой, середина
+    // становится верхом - их не нужно перечитывать из тайла заново.
+    top_left = mid_left;
+    top = mid;
+    top_right = mid_right;
+    mid_left = bottom_left;
+    mid = bottom;
+    mid_right = bottom_right;
   }
 }
 
-// Ядро shared_opt: тот же тайл с рамкой, но загрузка без цикла с делением и
-// остатком (они дают много лишних инструкций). Каждый поток кладёт в тайл свой
-// пиксель, потоки у края блока дополнительно кладут соседние клетки рамки
-// (и углы — это делает LoadHalo). Клетки за границей картинки получают 0.
+// Запускает shared-ядро с блоком kBlockX x kBlockY (и фиксированным
+// shared_rows строк на поток).
 template <int kBlockX, int kBlockY>
-__global__ void SobelSharedOptKernel(const unsigned char* input,
-                                     unsigned char* output, int width,
-                                     int height) {
-  __shared__ unsigned char tile[kBlockY + 2][kBlockX + 2];
-
-  int x = blockIdx.x * kBlockX + threadIdx.x;
-  int y = blockIdx.y * kBlockY + threadIdx.y;
-
-  // Положение пикселя (x, y) внутри тайла: сдвиг на 1 из-за рамки.
-  int row = threadIdx.y + 1;
-  int col = threadIdx.x + 1;
-
-  bool first_row = threadIdx.y == 0;
-  bool last_row = threadIdx.y == kBlockY - 1;
-  bool first_col = threadIdx.x == 0;
-  bool last_col = threadIdx.x == kBlockX - 1;
-
-  // Свой пиксель.
-  tile[row][col] = LoadPixel(input, x, y, width, height);
-
-  // Рамка и углы вокруг своего пикселя (если поток у края блока).
-  LoadHalo<kBlockX, kBlockY>(input, x, y, width, height, row, col, first_row,
-                             last_row, first_col, last_col, tile);
-
-  // Все потоки блока (в том числе те, у кого нет выходного пикселя) доходят до
-  // барьера: после него весь тайл готов к чтению.
-  __syncthreads();
-
-  if (x >= width || y >= height) {
-    return;
-  }
-
-  // На внешней рамке результат равен нулю.
-  if (x == 0 || y == 0 || x == width - 1 || y == height - 1) {
-    output[y * width + x] = 0;
-    return;
-  }
-
-  output[y * width + x] = SobelValue(
-      tile[row - 1][col - 1], tile[row - 1][col], tile[row - 1][col + 1],
-      tile[row][col - 1], tile[row][col + 1], tile[row + 1][col - 1],
-      tile[row + 1][col], tile[row + 1][col + 1]);
-}
-
-// Запускает shared-ядро (обычное или оптимизированное) с блоком
-// kBlockX x kBlockY.
-template <int kBlockX, int kBlockY>
-void LaunchShared(bool optimized, dim3 grid, const unsigned char* d_input,
+void LaunchShared(dim3 grid, const unsigned char* d_input,
                   unsigned char* d_output, int width, int height) {
   dim3 block(kBlockX, kBlockY);
-  if (optimized) {
-    SobelSharedOptKernel<kBlockX, kBlockY>
-        <<<grid, block>>>(d_input, d_output, width, height);
-  } else {
-    SobelSharedKernel<kBlockX, kBlockY>
-        <<<grid, block>>>(d_input, d_output, width, height);
-  }
+  SobelSharedKernel<kBlockX, kBlockY, shared_rows>
+      <<<grid, block>>>(d_input, d_output, width, height);
 }
 
-// Запускает нужное ядро с блоком block_x x block_y. Блоков по каждой оси
-// столько, чтобы покрыть всю картинку. Размер блока shared-ядра - параметр
-// шаблона, поэтому поддерживаемые размеры перечислены здесь явно.
+// Запускает нужное ядро с блоком block_x x block_y. Для global блоков по
+// каждой оси столько, чтобы покрыть всю картинку. Для shared один блок
+// покрывает block_x x (block_y * shared_rows) пикселей, поэтому блоков по оси
+// Y меньше. Размер блока shared-ядра - параметр шаблона, поэтому
+// поддерживаемые размеры перечислены здесь явно.
 void LaunchKernel(SobelVariant variant, int block_x, int block_y,
                   const unsigned char* d_input, unsigned char* d_output,
                   int width, int height) {
-  dim3 block(block_x, block_y);
-  dim3 grid((width + block_x - 1) / block_x, (height + block_y - 1) / block_y);
-  bool optimized = variant == SobelVariant::kSharedOpt;
-
   if (variant == SobelVariant::kGlobal) {
+    dim3 block(block_x, block_y);
+    dim3 grid((width + block_x - 1) / block_x,
+              (height + block_y - 1) / block_y);
     SobelGlobalKernel<<<grid, block>>>(d_input, d_output, width, height);
-  } else if (block_x == 8 && block_y == 8) {
-    LaunchShared<8, 8>(optimized, grid, d_input, d_output, width, height);
-  } else if (block_x == 16 && block_y == 16) {
-    LaunchShared<16, 16>(optimized, grid, d_input, d_output, width, height);
-  } else if (block_x == 32 && block_y == 8) {
-    LaunchShared<32, 8>(optimized, grid, d_input, d_output, width, height);
-  } else if (block_x == 32 && block_y == 32) {
-    LaunchShared<32, 32>(optimized, grid, d_input, d_output, width, height);
   } else {
-    std::fprintf(stderr, "Unsupported block %dx%d for shared kernel\n", block_x,
-                 block_y);
-    std::exit(1);
+    int rows_per_block = block_y * shared_rows;
+    dim3 grid((width + block_x - 1) / block_x,
+              (height + rows_per_block - 1) / rows_per_block);
+    if (block_x == 8 && block_y == 8) {
+      LaunchShared<8, 8>(grid, d_input, d_output, width, height);
+    } else if (block_x == 16 && block_y == 16) {
+      LaunchShared<16, 16>(grid, d_input, d_output, width, height);
+    } else if (block_x == 32 && block_y == 8) {
+      LaunchShared<32, 8>(grid, d_input, d_output, width, height);
+    } else if (block_x == 32 && block_y == 32) {
+      LaunchShared<32, 32>(grid, d_input, d_output, width, height);
+    } else {
+      std::fprintf(stderr, "Unsupported block %dx%d for shared kernel\n",
+                   block_x, block_y);
+      std::exit(1);
+    }
   }
   Check(cudaGetLastError());
 }

@@ -15,7 +15,7 @@ from PIL import Image
 from scipy import ndimage
 
 PROGRAM = Path("build/submission")
-MODES = ["global", "shared", "shared_opt"]
+MODES = ["global", "shared"]
 
 
 def to_gray(rgb):

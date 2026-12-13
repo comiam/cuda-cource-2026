@@ -30,7 +30,7 @@ void PrintHelp() {
       "Arguments:\n"
       "  --input <file>   input: 8-bit PNG, RGB or gray, no alpha\n"
       "  --output <file>  output: 8-bit gray PNG of the same size\n"
-      "  --mode <mode>    global, shared or shared_opt (default: global)\n"
+      "  --mode <mode>    global or shared (default: global)\n"
       "\n"
       "Exit codes: 0 - success, 1 - runtime or write error,\n"
       "2 - bad arguments or bad input.\n");
@@ -58,10 +58,8 @@ ParseResult ParseArgs(int argc, char** argv, Options* options) {
                  "Both --input and --output are required (see --help)\n");
     return ParseResult::kError;
   }
-  if (options->mode != "global" && options->mode != "shared" &&
-      options->mode != "shared_opt") {
-    std::fprintf(stderr,
-                 "Unknown mode: %s (use global, shared or shared_opt)\n",
+  if (options->mode != "global" && options->mode != "shared") {
+    std::fprintf(stderr, "Unknown mode: %s (use global or shared)\n",
                  options->mode.c_str());
     return ParseResult::kError;
   }
@@ -122,12 +120,8 @@ int main(int argc, char** argv) {
 
   // Применяем фильтр на GPU в выбранном режиме.
   std::vector<unsigned char> edges;
-  SobelVariant variant = SobelVariant::kGlobal;
-  if (options.mode == "shared") {
-    variant = SobelVariant::kShared;
-  } else if (options.mode == "shared_opt") {
-    variant = SobelVariant::kSharedOpt;
-  }
+  SobelVariant variant =
+      options.mode == "shared" ? SobelVariant::kShared : SobelVariant::kGlobal;
   SobelOnGpu(gray, width, height, variant, &edges);
 
   // Пишем одноканальный PNG. Последний аргумент - длина строки в байтах.
