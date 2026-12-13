@@ -1,5 +1,8 @@
 #include <cublas_v2.h>
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstddef>
 #include <exception>
 #include <iomanip>
@@ -7,6 +10,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "benchmark.h"
@@ -45,13 +49,18 @@ void LaunchBlas(cublasHandle_t handle, const float* a, const float* b, float* c,
             "cublasGemmEx");
 }
 
-void FillAndUpload(const DeviceBuffer& gpu, std::size_t count,
-                   std::mt19937& generator) {
+std::vector<float> MakeMatrix(std::size_t count, std::mt19937& generator) {
   std::vector<float> data(count);
   std::uniform_int_distribution<int> value(-4, 4);
   for (float& element : data) {
     element = static_cast<float>(value(generator));
   }
+  return data;
+}
+
+void FillAndUpload(const DeviceBuffer& gpu, std::size_t count,
+                   std::mt19937& generator) {
+  const auto data = MakeMatrix(count, generator);
   gpu.Upload(data.data());
 }
 
@@ -131,11 +140,108 @@ void RunBenchmarks() {
   RunBankExperiment();
 }
 
+using Clock = std::chrono::steady_clock;
+using TransferTimes = std::array<double, 4>;
+
+struct TransferBuffers {
+  TransferBuffers(std::size_t count, std::mt19937& generator)
+      : host_a(MakeMatrix(count, generator)),
+        host_b(MakeMatrix(count, generator)),
+        host_c(count),
+        a(count),
+        b(count),
+        c(count) {}
+
+  std::vector<float> host_a;
+  std::vector<float> host_b;
+  std::vector<float> host_c;
+  DeviceBuffer a;
+  DeviceBuffer b;
+  DeviceBuffer c;
+};
+
+double Milliseconds(Clock::time_point start, Clock::time_point finish) {
+  return std::chrono::duration<double, std::milli>(finish - start).count();
+}
+
+template <typename Operation>
+TransferTimes TransferCycle(TransferBuffers& buffers, Operation operation) {
+  const auto start = Clock::now();
+  buffers.a.Upload(buffers.host_a.data());
+  buffers.b.Upload(buffers.host_b.data());
+  CheckCuda(cudaDeviceSynchronize(), "H2D completion");
+  const auto after_upload = Clock::now();
+  operation();
+  CheckCuda(cudaDeviceSynchronize(), "GEMM completion");
+  const auto after_gemm = Clock::now();
+  buffers.c.Download(buffers.host_c.data());
+  const auto finish = Clock::now();
+  return {Milliseconds(start, after_upload),
+          Milliseconds(after_upload, after_gemm),
+          Milliseconds(after_gemm, finish), Milliseconds(start, finish)};
+}
+
+template <typename Operation>
+void PrintTransferRow(const char* mode, TransferBuffers& buffers,
+                      Operation operation) {
+  constexpr int warmups = 3;
+  constexpr int repeats = 15;
+  for (int i = 0; i < warmups; ++i) {
+    TransferCycle(buffers, operation);
+  }
+  std::array<TransferTimes, repeats> samples;
+  for (auto& sample : samples) {
+    sample = TransferCycle(buffers, operation);
+  }
+  std::cout << "| " << mode << " |";
+  for (std::size_t stage = 0; stage < samples.front().size(); ++stage) {
+    std::array<double, repeats> times;
+    for (int i = 0; i < repeats; ++i) {
+      times[i] = samples[i][stage];
+    }
+    std::sort(times.begin(), times.end());
+    std::cout << ' ' << times[repeats / 2] << " |";
+  }
+  std::cout << '\n';
+}
+
+void RunTransferBenchmark() {
+  constexpr int width = 1024;
+  constexpr int tile = 32;
+  const Shape shape{width, width, width};
+  std::mt19937 generator(2026);
+  TransferBuffers buffers(static_cast<std::size_t>(width) * width, generator);
+  const BlasHandle handle;
+
+  std::cout
+      << std::fixed << std::setprecision(6)
+      << "Transfers: 1024x1024x1024, CUDA block 32x32\n\n"
+      << "| Режим | H2D, мс | GEMM с ожиданием, мс | D2H, мс | Цикл, мс |\n"
+      << "| --- | --- | --- | --- | --- |\n";
+  for (Mode mode : {Mode::naive, Mode::tiled}) {
+    PrintTransferRow(mode == Mode::naive ? "naive" : "tiled", buffers, [&] {
+      LaunchMatmul(buffers.a.Data(), buffers.b.Data(), buffers.c.Data(), shape,
+                   mode, tile);
+    });
+  }
+  PrintTransferRow("cuBLAS FP32", buffers, [&] {
+    LaunchBlas(handle.Get(), buffers.a.Data(), buffers.b.Data(),
+               buffers.c.Data(), shape);
+  });
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   try {
-    RunBenchmarks();
+    if (argc == 1) {
+      RunBenchmarks();
+    } else if (argc == 2 && std::string_view(argv[1]) == "--transfers") {
+      RunTransferBenchmark();
+    } else {
+      std::cerr << "Usage: lab2_bench [--transfers]\n";
+      return 2;
+    }
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
