@@ -24,9 +24,14 @@ constexpr int map_block = 256;
 // Device helpers
 // ---------------------------------------------------------------------------
 
-// Index of the maximum over the warp; on ties the smaller index wins, as in
-// a sequential scan for the first maximum.
-__device__ int WarpArgMax(float value, int index) {
+struct MaxAt {
+  float value;
+  int index;
+};
+
+// Maximum over the warp and its index, valid in every lane; on ties the
+// smaller index wins, as in a sequential scan for the first maximum.
+__device__ MaxAt WarpArgMax(float value, int index) {
   for (int offset = warp_size / 2; offset > 0; offset /= 2) {
     const float other = __shfl_xor_sync(full_mask, value, offset);
     const int other_index = __shfl_xor_sync(full_mask, index, offset);
@@ -35,7 +40,7 @@ __device__ int WarpArgMax(float value, int index) {
       index = other_index;
     }
   }
-  return index;
+  return {value, index};
 }
 
 // ---------------------------------------------------------------------------
@@ -61,9 +66,9 @@ __global__ void __launch_bounds__(softmax_block) SoftmaxCrossEntropyKernel(
     }
   }
   // All-NaN logits leave no maximum; class 0 keeps the output in range.
-  int arg = WarpArgMax(best, best_index);
-  arg = arg < classes ? arg : 0;
-  const float m = WarpMax(best);
+  const MaxAt top = WarpArgMax(best, best_index);
+  const int arg = top.index < classes ? top.index : 0;
+  const float m = top.value;
   float sum = 0.0f;
   for (int j = lane; j < classes; j += warp_size) {
     sum += expf(logits[base + j] - m);
