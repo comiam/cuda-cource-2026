@@ -1,0 +1,33 @@
+seed=2026 batch=32 lr=0.025 epochs=30 train=45000 validation=5000 fused=1
+epoch=1 lr=0.025 train_loss=4.60883 train_accuracy=0.00902222 val_loss=4.60628 val_accuracy=0.01
+epoch=2 lr=0.025 train_loss=4.60794 train_accuracy=0.0100667 val_loss=4.60613 val_accuracy=0.01
+epoch=3 lr=0.025 train_loss=4.60798 train_accuracy=0.00917778 val_loss=4.60599 val_accuracy=0.01
+epoch=4 lr=0.025 train_loss=4.60789 train_accuracy=0.00975556 val_loss=4.60609 val_accuracy=0.01
+epoch=5 lr=0.025 train_loss=4.60785 train_accuracy=0.00862222 val_loss=4.60616 val_accuracy=0.01
+epoch=6 lr=0.025 train_loss=4.60792 train_accuracy=0.0102222 val_loss=4.60605 val_accuracy=0.01
+epoch=7 lr=0.025 train_loss=4.60782 train_accuracy=0.00953333 val_loss=4.60601 val_accuracy=0.01
+epoch=8 lr=0.025 train_loss=4.60798 train_accuracy=0.00971111 val_loss=4.60606 val_accuracy=0.01
+epoch=9 lr=0.025 train_loss=4.60784 train_accuracy=0.00911111 val_loss=4.60604 val_accuracy=0.01
+epoch=10 lr=0.025 train_loss=4.60798 train_accuracy=0.00895556 val_loss=4.60594 val_accuracy=0.01
+epoch=11 lr=0.025 train_loss=4.60788 train_accuracy=0.01 val_loss=4.60595 val_accuracy=0.01
+epoch=12 lr=0.025 train_loss=4.60802 train_accuracy=0.00924444 val_loss=4.60603 val_accuracy=0.01
+epoch=13 lr=0.025 train_loss=4.60783 train_accuracy=0.00911111 val_loss=4.60595 val_accuracy=0.01
+epoch=14 lr=0.025 train_loss=4.60776 train_accuracy=0.00913333 val_loss=4.60599 val_accuracy=0.01
+epoch=15 lr=0.025 train_loss=4.60789 train_accuracy=0.00864444 val_loss=4.60617 val_accuracy=0.01
+epoch=16 lr=0.025 train_loss=4.60783 train_accuracy=0.00875556 val_loss=4.60616 val_accuracy=0.01
+epoch=17 lr=0.025 train_loss=4.60796 train_accuracy=0.00977778 val_loss=4.60587 val_accuracy=0.01
+epoch=18 lr=0.025 train_loss=4.60795 train_accuracy=0.00873333 val_loss=4.60593 val_accuracy=0.01
+epoch=19 lr=0.025 train_loss=4.60787 train_accuracy=0.00866667 val_loss=4.60607 val_accuracy=0.01
+epoch=20 lr=0.025 train_loss=4.60774 train_accuracy=0.00933333 val_loss=4.60618 val_accuracy=0.01
+epoch=21 lr=0.005 train_loss=4.60641 train_accuracy=0.00926667 val_loss=4.60544 val_accuracy=0.01
+epoch=22 lr=0.005 train_loss=4.60601 train_accuracy=0.0096 val_loss=4.60525 val_accuracy=0.01
+epoch=23 lr=0.005 train_loss=4.6059 train_accuracy=0.00862222 val_loss=4.6052 val_accuracy=0.01
+epoch=24 lr=0.005 train_loss=4.60588 train_accuracy=0.00862222 val_loss=4.60519 val_accuracy=0.01
+epoch=25 lr=0.005 train_loss=4.60587 train_accuracy=0.00882222 val_loss=4.60518 val_accuracy=0.01
+epoch=26 lr=0.005 train_loss=4.60588 train_accuracy=0.00884444 val_loss=4.60519 val_accuracy=0.01
+epoch=27 lr=0.005 train_loss=4.60589 train_accuracy=0.00833333 val_loss=4.60518 val_accuracy=0.01
+epoch=28 lr=0.005 train_loss=4.60586 train_accuracy=0.00937778 val_loss=4.60518 val_accuracy=0.01
+epoch=29 lr=0.005 train_loss=4.60588 train_accuracy=0.00822222 val_loss=4.60518 val_accuracy=0.01
+epoch=30 lr=0.005 train_loss=4.60586 train_accuracy=0.00851111 val_loss=4.60519 val_accuracy=0.01
+training_ms=154996 steps=42210
+prepare_ms=2183.82 transfer_ms=23224.6 forward_ms=14991 backward_ms=27896.6 update_ms=2027.81 buffers_bytes=12709552

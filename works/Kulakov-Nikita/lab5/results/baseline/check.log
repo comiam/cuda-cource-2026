@@ -1,0 +1,144 @@
+max_abs_error=0.000112951 tolerance=0.001
+max_abs_error=6.60419e-05 tolerance=0.001
+max_abs_error=4.24385e-05 tolerance=0.001
+max_abs_error=7.88185e-05 tolerance=0.0003
+scan n=0 count=0 ok
+scan n=259 count=0 ok
+scan n=259 count=259 ok
+scan n=1 count=0 ok
+compaction n=1 mean_ms=1.02989
+scan n=127 count=74 ok
+compaction n=127 mean_ms=1.93659
+scan n=128 count=52 ok
+compaction n=128 mean_ms=2.61541
+scan n=129 count=68 ok
+compaction n=129 mean_ms=2.80231
+scan n=1027 count=514 ok
+compaction n=1027 mean_ms=2.02333
+scan n=50003 count=24942 ok
+compaction n=50003 mean_ms=0.387603
+scan n=1000003 count=500005 ok
+compaction n=1000003 mean_ms=2.74888
+ops_check: OK
+fused comparison max_abs_error=0
+fused comparison max_abs_error=8.9407e-08
+model finite difference index=137500 error=9.17284e-05
+model finite difference index=142369 error=2.01227e-05
+[ok] LayerNorm: max_abs_error=1.415610e-07, atol=1e-05, rtol=0.0001
+[ok] LayerNorm dx: max_abs_error=1.490116e-07, atol=1e-05, rtol=0.0001
+[ok] LayerNorm dgamma: max_abs_error=2.384186e-07, atol=1e-05, rtol=0.0001
+[ok] LayerNorm dbeta: max_abs_error=0.000000e+00, atol=1e-05, rtol=0.0001
+[ok] softmax: max_abs_error=3.725290e-09, atol=1e-05, rtol=0.0001
+[ok] cross-entropy: max_abs_error=0.000000e+00, atol=0.0001, rtol=0.0001
+[ok] cross-entropy gradient: max_abs_error=1.862645e-09, atol=1e-05, rtol=0.0001
+[ok] network layer 2: max_abs_error=4.768372e-07, atol=0.0003, rtol=0.0001
+[ok] network layer 5: max_abs_error=3.576279e-06, atol=0.0003, rtol=0.0001
+[ok] network layer 12: max_abs_error=4.291534e-06, atol=0.0003, rtol=0.0001
+[ok] network layer 16: max_abs_error=1.907349e-06, atol=0.0003, rtol=0.0001
+[ok] network layer 19: max_abs_error=1.788139e-06, atol=0.0003, rtol=0.0001
+[ok] network loss: max_abs_error=4.768372e-07, atol=0.0003, rtol=0.0001
+[ok] network all parameter gradients: max_abs_error=7.748604e-07, atol=0.005, rtol=0.0001
+[ok] SGD update: max_abs_error=5.960464e-08, atol=0.0002, rtol=0.0001
+submission [--mode train|eval] --input FILE --output FILE
+Training options: --epochs N --batch N --lr X --seed N --separate --profile
+required input/output or invalid mode
+required input/output or invalid mode
+invalid checkpoint size
+invalid input size
+invalid input size
+label out of range
+invalid checkpoint size
+invalid checkpoint content
+output aliases input or checkpoint
+output aliases input or checkpoint
+seed=2026 batch=32 lr=0.025 epochs=80 train=60 validation=4 fused=1
+epoch=1 lr=0.025 train_loss=4.41342 train_accuracy=0.116667 val_loss=2.62361 val_accuracy=0.5
+epoch=2 lr=0.025 train_loss=2.19687 train_accuracy=0.5 val_loss=1.14258 val_accuracy=0.5
+epoch=3 lr=0.025 train_loss=0.945916 train_accuracy=0.6 val_loss=0.403053 val_accuracy=1
+epoch=4 lr=0.025 train_loss=0.427561 train_accuracy=0.85 val_loss=0.220044 val_accuracy=1
+epoch=5 lr=0.025 train_loss=0.2166 train_accuracy=1 val_loss=0.0877757 val_accuracy=1
+epoch=6 lr=0.025 train_loss=0.104365 train_accuracy=1 val_loss=0.0360406 val_accuracy=1
+epoch=7 lr=0.025 train_loss=0.02609 train_accuracy=1 val_loss=0.01206 val_accuracy=1
+epoch=8 lr=0.025 train_loss=0.0101835 train_accuracy=1 val_loss=0.00726732 val_accuracy=1
+epoch=9 lr=0.025 train_loss=0.00676122 train_accuracy=1 val_loss=0.00619532 val_accuracy=1
+epoch=10 lr=0.025 train_loss=0.00586302 train_accuracy=1 val_loss=0.00472656 val_accuracy=1
+epoch=11 lr=0.025 train_loss=0.0043979 train_accuracy=1 val_loss=0.00314322 val_accuracy=1
+epoch=12 lr=0.025 train_loss=0.00287616 train_accuracy=1 val_loss=0.00211396 val_accuracy=1
+epoch=13 lr=0.025 train_loss=0.00194646 train_accuracy=1 val_loss=0.00149641 val_accuracy=1
+epoch=14 lr=0.025 train_loss=0.0014163 train_accuracy=1 val_loss=0.00117777 val_accuracy=1
+epoch=15 lr=0.025 train_loss=0.00110585 train_accuracy=1 val_loss=0.000969042 val_accuracy=1
+epoch=16 lr=0.025 train_loss=0.000928009 train_accuracy=1 val_loss=0.000805275 val_accuracy=1
+epoch=17 lr=0.025 train_loss=0.000783601 train_accuracy=1 val_loss=0.000666786 val_accuracy=1
+epoch=18 lr=0.025 train_loss=0.000644931 train_accuracy=1 val_loss=0.000547797 val_accuracy=1
+epoch=19 lr=0.025 train_loss=0.000529016 train_accuracy=1 val_loss=0.000452495 val_accuracy=1
+epoch=20 lr=0.025 train_loss=0.000435661 train_accuracy=1 val_loss=0.000379728 val_accuracy=1
+epoch=21 lr=0.025 train_loss=0.000369462 train_accuracy=1 val_loss=0.000327302 val_accuracy=1
+epoch=22 lr=0.025 train_loss=0.000320069 train_accuracy=1 val_loss=0.00028789 val_accuracy=1
+epoch=23 lr=0.025 train_loss=0.000280745 train_accuracy=1 val_loss=0.000259291 val_accuracy=1
+epoch=24 lr=0.025 train_loss=0.000256177 train_accuracy=1 val_loss=0.000236531 val_accuracy=1
+epoch=25 lr=0.025 train_loss=0.000233182 train_accuracy=1 val_loss=0.000218655 val_accuracy=1
+epoch=26 lr=0.025 train_loss=0.000216216 train_accuracy=1 val_loss=0.000204027 val_accuracy=1
+epoch=27 lr=0.025 train_loss=0.000202484 train_accuracy=1 val_loss=0.000191931 val_accuracy=1
+epoch=28 lr=0.025 train_loss=0.000190721 train_accuracy=1 val_loss=0.00018186 val_accuracy=1
+epoch=29 lr=0.025 train_loss=0.000180629 train_accuracy=1 val_loss=0.00017328 val_accuracy=1
+epoch=30 lr=0.025 train_loss=0.000172408 train_accuracy=1 val_loss=0.00016595 val_accuracy=1
+epoch=31 lr=0.025 train_loss=0.000165001 train_accuracy=1 val_loss=0.000159663 val_accuracy=1
+epoch=32 lr=0.025 train_loss=0.00015921 train_accuracy=1 val_loss=0.000154032 val_accuracy=1
+epoch=33 lr=0.025 train_loss=0.000153655 train_accuracy=1 val_loss=0.000149175 val_accuracy=1
+epoch=34 lr=0.025 train_loss=0.000148869 train_accuracy=1 val_loss=0.000144795 val_accuracy=1
+epoch=35 lr=0.025 train_loss=0.000144694 train_accuracy=1 val_loss=0.000140832 val_accuracy=1
+epoch=36 lr=0.025 train_loss=0.000140592 train_accuracy=1 val_loss=0.000137287 val_accuracy=1
+epoch=37 lr=0.025 train_loss=0.000137189 train_accuracy=1 val_loss=0.000134009 val_accuracy=1
+epoch=38 lr=0.025 train_loss=0.000134001 train_accuracy=1 val_loss=0.000130999 val_accuracy=1
+epoch=39 lr=0.025 train_loss=0.000130942 train_accuracy=1 val_loss=0.000128228 val_accuracy=1
+epoch=40 lr=0.025 train_loss=0.000128226 train_accuracy=1 val_loss=0.000125636 val_accuracy=1
+epoch=41 lr=0.025 train_loss=0.000125626 train_accuracy=1 val_loss=0.000123282 val_accuracy=1
+epoch=42 lr=0.025 train_loss=0.000123222 train_accuracy=1 val_loss=0.000121017 val_accuracy=1
+epoch=43 lr=0.025 train_loss=0.000121039 train_accuracy=1 val_loss=0.000118932 val_accuracy=1
+epoch=44 lr=0.025 train_loss=0.000118961 train_accuracy=1 val_loss=0.000116905 val_accuracy=1
+epoch=45 lr=0.025 train_loss=0.000116957 train_accuracy=1 val_loss=0.000115058 val_accuracy=1
+epoch=46 lr=0.025 train_loss=0.00011511 train_accuracy=1 val_loss=0.00011324 val_accuracy=1
+epoch=47 lr=0.025 train_loss=0.000113304 train_accuracy=1 val_loss=0.000111482 val_accuracy=1
+epoch=48 lr=0.025 train_loss=0.000111568 train_accuracy=1 val_loss=0.000109873 val_accuracy=1
+epoch=49 lr=0.025 train_loss=0.00010999 train_accuracy=1 val_loss=0.000108353 val_accuracy=1
+epoch=50 lr=0.025 train_loss=0.000108467 train_accuracy=1 val_loss=0.000106893 val_accuracy=1
+epoch=51 lr=0.025 train_loss=0.000106935 train_accuracy=1 val_loss=0.000105463 val_accuracy=1
+epoch=52 lr=0.025 train_loss=0.000105562 train_accuracy=1 val_loss=0.000104122 val_accuracy=1
+epoch=53 lr=0.025 train_loss=0.000104162 train_accuracy=1 val_loss=0.000102781 val_accuracy=1
+epoch=54 lr=0.005 train_loss=0.000103123 train_accuracy=1 val_loss=0.000102543 val_accuracy=1
+epoch=55 lr=0.005 train_loss=0.000102851 train_accuracy=1 val_loss=0.000102275 val_accuracy=1
+epoch=56 lr=0.005 train_loss=0.00010263 train_accuracy=1 val_loss=0.000102036 val_accuracy=1
+epoch=57 lr=0.005 train_loss=0.000102362 train_accuracy=1 val_loss=0.000101798 val_accuracy=1
+epoch=58 lr=0.005 train_loss=0.000102128 train_accuracy=1 val_loss=0.000101559 val_accuracy=1
+epoch=59 lr=0.005 train_loss=0.000101883 train_accuracy=1 val_loss=0.000101321 val_accuracy=1
+epoch=60 lr=0.005 train_loss=0.000101647 train_accuracy=1 val_loss=0.000101053 val_accuracy=1
+epoch=61 lr=0.005 train_loss=0.000101403 train_accuracy=1 val_loss=0.000100844 val_accuracy=1
+epoch=62 lr=0.005 train_loss=0.000101188 train_accuracy=1 val_loss=0.000100636 val_accuracy=1
+epoch=63 lr=0.005 train_loss=0.00010095 train_accuracy=1 val_loss=0.000100368 val_accuracy=1
+epoch=64 lr=0.005 train_loss=0.000100701 train_accuracy=1 val_loss=0.000100129 val_accuracy=1
+epoch=65 lr=0.005 train_loss=0.000100495 train_accuracy=1 val_loss=9.99206e-05 val_accuracy=1
+epoch=66 lr=0.005 train_loss=0.000100274 train_accuracy=1 val_loss=9.9712e-05 val_accuracy=1
+epoch=67 lr=0.005 train_loss=0.000100062 train_accuracy=1 val_loss=9.95034e-05 val_accuracy=1
+epoch=68 lr=0.005 train_loss=9.98371e-05 train_accuracy=1 val_loss=9.9265e-05 val_accuracy=1
+epoch=69 lr=0.005 train_loss=9.96047e-05 train_accuracy=1 val_loss=9.90564e-05 val_accuracy=1
+epoch=70 lr=0.005 train_loss=9.93901e-05 train_accuracy=1 val_loss=9.88478e-05 val_accuracy=1
+epoch=71 lr=0.005 train_loss=9.91716e-05 train_accuracy=1 val_loss=9.86094e-05 val_accuracy=1
+epoch=72 lr=0.005 train_loss=9.8963e-05 train_accuracy=1 val_loss=9.8371e-05 val_accuracy=1
+epoch=73 lr=0.005 train_loss=9.87445e-05 train_accuracy=1 val_loss=9.81625e-05 val_accuracy=1
+epoch=74 lr=0.005 train_loss=9.85121e-05 train_accuracy=1 val_loss=9.79539e-05 val_accuracy=1
+epoch=75 lr=0.005 train_loss=9.83095e-05 train_accuracy=1 val_loss=9.77453e-05 val_accuracy=1
+epoch=76 lr=0.005 train_loss=9.81048e-05 train_accuracy=1 val_loss=9.75665e-05 val_accuracy=1
+epoch=77 lr=0.005 train_loss=9.78982e-05 train_accuracy=1 val_loss=9.73281e-05 val_accuracy=1
+epoch=78 lr=0.005 train_loss=9.76777e-05 train_accuracy=1 val_loss=9.71195e-05 val_accuracy=1
+epoch=79 lr=0.005 train_loss=9.74751e-05 train_accuracy=1 val_loss=9.69109e-05 val_accuracy=1
+epoch=80 lr=0.005 train_loss=9.72526e-05 train_accuracy=1 val_loss=9.67023e-05 val_accuracy=1
+training_ms=642.764 steps=160
+test_count=41 errors=0 test_loss=9.79139e-05 test_accuracy=1
+test_count=41 errors=0 test_loss=9.79139e-05 test_accuracy=1
+synthetic top1=1.000000, constant=0.268293
+test_count=64 errors=0 test_loss=9.70785e-05 test_accuracy=1
+small-set top1=1.000000
+output aliases input or checkpoint
+output aliases input or checkpoint
+[ok] CLI, checkpoint, synthetic learning and incomplete batches
+0 failures

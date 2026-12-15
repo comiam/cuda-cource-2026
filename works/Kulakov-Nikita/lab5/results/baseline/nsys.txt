@@ -1,0 +1,68 @@
+Generating SQLite file results/profile.sqlite from results/profile.nsys-rep
+Processing [results/profile.sqlite] with [/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/reports/cuda_gpu_kern_sum.py]... 
+
+ ** CUDA GPU Kernel Summary (cuda_gpu_kern_sum):
+
+ Time (%)  Total Time (ns)  Instances  Avg (ns)  Med (ns)  Min (ns)  Max (ns)  StdDev (ns)                                                  Name                                                
+ --------  ---------------  ---------  --------  --------  --------  --------  -----------  ----------------------------------------------------------------------------------------------------
+     17.8          2497836         64   39028.7   34208.0     25408     64672      13386.3  void wgrad_alg0_engine<float, (int)512, (int)6, (int)5, (int)3, (int)3, (int)3, (bool)0, (int)512>(…
+     14.3          2010356         74   27167.0   27551.5      4768     41184       8270.4  void implicit_convolve_sgemm<float, float, int, (int)1024, (int)5, (int)5, (int)3, (int)3, (int)3, …
+     14.1          1971120         16  123195.0  123183.0    121439    125023       1502.4  void implicit_convolve_sgemm<float, float, int, (int)128, (int)6, (int)7, (int)3, (int)3, (int)5, (…
+     12.3          1727037         32   53969.9   50800.0     25184     89696      28512.2  void cudnn::detail::dgrad_engine<float, (int)128, (int)6, (int)8, (int)3, (int)3, (int)5, (bool)0>(…
+      8.3          1165471         48   24280.6   24016.0     21280     28704       2167.0  void cudnn::detail::dgrad_engine<float, (int)512, (int)6, (int)5, (int)3, (int)3, (int)3, (bool)0>(…
+      5.3           737400        128    5760.9    3168.0      1952     23200       6711.4  lab5::<unnamed>::BiasKernel(const float *, float *, int, int, int)                                  
+      4.2           588283        288    2042.6    1824.0      1664      3807        440.5  lab5::<unnamed>::UpdateKernel(float *, const float *, float *, int, float)                          
+      4.1           577117         16   36069.8   36000.0     35488     36543        298.0  void wgrad_alg0_engine<float, (int)128, (int)5, (int)5, (int)3, (int)3, (int)3, (bool)0, (int)512>(…
+      3.7           525406         48   10946.0   11120.0      4224     17824       5335.8  void cudnn::pooling_bw_kernel_max_deterministic<float, float, cudnn::maxpooling_func<float, float, …
+      2.8           398335        144    2766.2    2048.0      1408      7200       1731.5  lab5::<unnamed>::AffineKernel(float *, const float *, int, int, int, bool)                          
+      2.1           293599         48    6116.6    5856.0      5312      7584        696.8  volta_sgemm_32x32_sliced1x4_tn                                                                      
+      2.1           287966         48    5999.3    6368.0      5056      6528        609.7  volta_sgemm_32x32_sliced1x4_nn                                                                      
+      2.0           286366        112    2556.8    2176.0      1343      5632       1384.7  lab5::<unnamed>::ReluGradKernel(float *, const float *, int)                                        
+      1.3           187424         54    3470.8    3456.0      2752      4544        669.4  void cudnn::pooling_fw_4d_kernel<float, float, cudnn::maxpooling_func<float, float, (cudnnNanPropag…
+      1.3           180992         80    2262.4    2336.0      1728      2656        276.7  void cudnn::engines_precompiled::scalePackedTensor_kernel<float, float>(long, T1 *, T2)             
+      1.1           147295         32    4603.0    4608.0      4480      4704         69.5  volta_sgemm_32x32_sliced1x4_nt                                                                      
+      0.9           129600         18    7200.0    7184.0      7104      7328         68.5  lab5::<unnamed>::LossKernel(const float *, const int *, float *, float *, float *, int *, int)      
+      0.6            82464         16    5154.0    5136.0      5056      5408        102.2  volta_sgemm_128x32_nt                                                                               
+      0.4            55168         16    3448.0    3424.0      3392      3712         99.5  lab5::<unnamed>::NormParamGrad(const float *, const float *, const float *, const float *, float *,…
+      0.4            53792         18    2988.4    3040.0      2816      3072         89.9  lab5::<unnamed>::NormKernel(const float *, const float *, const float *, float *, float *, float *,…
+      0.3            42591         16    2661.9    2656.0      2623      2720         33.6  lab5::<unnamed>::NormInputGrad(const float *, const float *, const float *, const float *, const fl…
+      0.3            35616         16    2226.0    2240.0      2016      2272         78.4  void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, float, float, float, float, (bool)0, floa…
+      0.2            24768         18    1376.0    1376.0      1344      1440         24.5  lab5::<unnamed>::ReluKernel(float *, int)                                                           
+      0.1             9055          4    2263.8    2255.5      2208      2336         65.8  void gemv2T_kernel_val<int, int, float, float, float, float, (int)128, (int)16, (int)2, (int)4, (bo…
+      0.0             5696          2    2848.0    2848.0      2816      2880         45.3  std::enable_if<!T7, void>::type internal::gemvx::kernel<int, int, float, float, float, float, (bool…
+
+Processing [results/profile.sqlite] with [/opt/nvidia/nsight-systems/2026.3.2/target-linux-x64/reports/cuda_api_sum.py]... 
+
+ ** CUDA API Summary (cuda_api_sum):
+
+ Time (%)  Total Time (ns)  Num Calls  Avg (ns)   Med (ns)   Min (ns)  Max (ns)   StdDev (ns)                Name              
+ --------  ---------------  ---------  ---------  ---------  --------  ---------  -----------  --------------------------------
+     63.7        160759429         93  1728596.0     2654.0      1447  159470397   16534900.3  cudaFree                        
+     17.8         44953687          8  5619210.9  6498396.5    178370   10797677    4581334.1  cuLibraryLoadData               
+      9.4         23744690       1340    17719.9     4576.5      3580    4802696     225394.9  cudaLaunchKernel                
+      3.5          8796697          6  1466116.2  1752228.0     81611    2708333    1210666.3  cuLibraryUnload                 
+      1.8          4561098         16   285068.6     5473.0      4904    4474833    1117270.7  cudaLaunchKernelExC             
+      1.3          3160591         99    31925.2    17465.0      4858      95754      25854.3  cudaMemcpy                      
+      0.5          1278555         91    14050.1     2664.0      1697     158985      35770.3  cudaMalloc                      
+      0.4           994069         64    15532.3     7310.5      3771      50714      16404.5  cudaEventSynchronize            
+      0.4           973159          1   973159.0   973159.0    973159     973159          0.0  cudaHostAlloc                   
+      0.3           671102         82     8184.2     7386.5      5360      30116       3329.3  cudaMemsetAsync                 
+      0.2           512359       2279      224.8      185.0       137       4154        149.9  cuGetProcAddress_v2             
+      0.2           461353        144     3203.8     2834.5      1971       8952       1204.0  cudaEventRecord                 
+      0.1           334731          1   334731.0   334731.0    334731     334731          0.0  cudaFreeHost                    
+      0.1           263995       1340      197.0      161.0       129      10500        341.7  cuKernelGetName                 
+      0.1           232946         16    14559.1     2382.5      1595     153367      37833.8  cudaStreamCreateWithFlags       
+      0.1           216533         45     4811.8     3497.0      2509      22378       3465.7  cudaMemset                      
+      0.0            48025         16     3001.6     2663.5      2033       8197       1439.5  cudaStreamDestroy               
+      0.0            46215         32     1444.2     1328.5       500       3269        922.5  cudaEventCreate                 
+      0.0            43351         51      850.0      531.0       361       6689        906.8  cudaEventDestroy                
+      0.0            39986         19     2104.5      759.0       450       7582       2202.5  cuLibraryGetKernel              
+      0.0            20700         96      215.6      161.5       144        924        129.2  cuStreamGetCaptureInfo_v2       
+      0.0            17683         19      930.7      424.0       405       5907       1343.4  cudaEventCreateWithFlags        
+      0.0            15530          4     3882.5     2052.5      1250      10175       4237.8  cudaDeviceSynchronize           
+      0.0             9143          7     1306.1     1432.0       492       2372        636.0  cuInit                          
+      0.0             7554          1     7554.0     7554.0      7554       7554          0.0  cudaEventQuery                  
+      0.0             6971          6     1161.8      191.5       139       6066       2402.9  cuModuleGetLoadingMode          
+      0.0             1928          3      642.7      486.0       391       1051        356.8  cudaGetDriverEntryPointByVersion
+      0.0              767          1      767.0      767.0       767        767          0.0  cudaGetDeviceProperties         
+
