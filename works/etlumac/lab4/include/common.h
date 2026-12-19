@@ -13,9 +13,9 @@
 
 // Размеры слоёв. Входной и выходной — по одному числу (x и y = sin(x)),
 // скрытый слой — 16 нейронов, как предложено в задании.
-constexpr int kInputDim = 1;
-constexpr int kHiddenDim = 16;
-constexpr int kOutputDim = 1;
+constexpr int input_dim = 1;
+constexpr int hidden_dim = 16;
+constexpr int output_dim = 1;
 
 // Все обучаемые параметры лежат в одном плоском массиве d_params подряд:
 //   [0 .. 15]  W1 — веса input -> hidden   (по одному числу на нейрон,
@@ -25,11 +25,11 @@ constexpr int kOutputDim = 1;
 //   [48]       b2 — смещение output
 // Такое же расположение использует массив градиентов d_grads.
 // Благодаря этому обновление SGD — это один проход по 49 числам.
-constexpr int kOffsetW1 = 0;
-constexpr int kOffsetB1 = kOffsetW1 + kHiddenDim;   // 16
-constexpr int kOffsetW2 = kOffsetB1 + kHiddenDim;   // 32
-constexpr int kOffsetB2 = kOffsetW2 + kHiddenDim;   // 48
-constexpr int kNumParams = kOffsetB2 + kOutputDim;  // 49
+constexpr int offset_w1 = 0;
+constexpr int offset_b1 = offset_w1 + hidden_dim;   // 16
+constexpr int offset_w2 = offset_b1 + hidden_dim;   // 32
+constexpr int offset_b2 = offset_w2 + hidden_dim;   // 48
+constexpr int num_params = offset_b2 + output_dim;  // 49
 
 // Проверка ошибок CUDA Runtime API. Используем макрос, чтобы в сообщении
 // об ошибке сразу было видно файл и строку вызова.

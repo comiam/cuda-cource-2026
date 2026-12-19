@@ -65,11 +65,11 @@ class Mlp {
   float* d_grads_ = nullptr;
 
   // Буферы активаций и промежуточных градиентов, размер max_batch_ * ...
-  float* d_z1_ = nullptr;  // до активации,  max_batch_ * kHiddenDim
-  float* d_a1_ = nullptr;  // после tanh,    max_batch_ * kHiddenDim
+  float* d_z1_ = nullptr;  // до активации,  max_batch_ * hidden_dim
+  float* d_a1_ = nullptr;  // после tanh,    max_batch_ * hidden_dim
   float* d_dout_ = nullptr;  // dL/dY,         max_batch_
-  float* d_da1_ = nullptr;   // dL/dA1,        max_batch_ * kHiddenDim
-  float* d_dz1_ = nullptr;   // dL/dZ1,        max_batch_ * kHiddenDim
+  float* d_da1_ = nullptr;   // dL/dA1,        max_batch_ * hidden_dim
+  float* d_dz1_ = nullptr;   // dL/dZ1,        max_batch_ * hidden_dim
 
   // Буфер для своего Reduce (одно число на GPU, переиспользуется).
   float* d_reduce_result_ = nullptr;
@@ -78,6 +78,14 @@ class Mlp {
   cudnnHandle_t handle_ = nullptr;
   cudnnTensorDescriptor_t hidden_desc_ = nullptr;
   cudnnActivationDescriptor_t act_desc_ = nullptr;
+
+  // Выделить все device-буферы (параметры, градиенты, активации). Вынесено
+  // из конструктора отдельным шагом, наряду с InitCudnn, чтобы не собирать
+  // всю проверку ошибок CUDA/cuDNN в одной функции.
+  void AllocateBuffers();
+
+  // Создать cuDNN handle и дескрипторы, настроить tanh-активацию.
+  void InitCudnn();
 
   // Обновить размеры дескриптора на текущий n_rows (разные для последнего
   // неполного батча).

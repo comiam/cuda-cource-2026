@@ -10,8 +10,8 @@
 // Forward (прямой проход)
 // ---------------------------------------------------------------------
 
-// Z1[n, h] = x[n] * W1[h] + b1[h]   для n in [0, n_rows), h in [0, kHiddenDim)
-// Вход один (kInputDim == 1), поэтому "умножение на матрицу" здесь —
+// Z1[n, h] = x[n] * W1[h] + b1[h]   для n in [0, n_rows), h in [0, hidden_dim)
+// Вход один (input_dim == 1), поэтому "умножение на матрицу" здесь —
 // это просто умножение скаляра x[n] на вектор весов W1. Это Map-ядро:
 // каждый поток считает ровно один элемент Z1.
 void LaunchLinear1Forward(const float* x, const float* w1, const float* b1,
@@ -19,7 +19,7 @@ void LaunchLinear1Forward(const float* x, const float* w1, const float* b1,
 
 // Y[n] = sum_h a1[n, h] * W2[h] + b2[0]   для n in [0, n_rows)
 // Выход один, поэтому каждый поток суммирует свои 16 чисел сам, без
-// отдельной shared-memory редукции — такой цикл из kHiddenDim шагов дешёвый
+// отдельной shared-memory редукции — такой цикл из hidden_dim шагов дешёвый
 // и простой для чтения.
 void LaunchLinear2Forward(const float* a1, const float* w2, const float* b2,
                           int n_rows, float* y);

@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <random>
 #include <sstream>
 #include <string>
@@ -36,12 +37,12 @@
 
 namespace {
 
-constexpr int kDefaultEpochs = 2000;
-constexpr float kDefaultLr = 0.05f;
-constexpr int kDefaultBatchSize = 64;
-constexpr unsigned kDefaultSeed = 42;
-constexpr int kEvalChunkSize = 4096;
-constexpr const char* kCheckpointName = "model.ckpt";
+constexpr int default_epochs = 2000;
+constexpr float default_lr = 0.05f;
+constexpr int default_batch_size = 64;
+constexpr unsigned default_seed = 42;
+constexpr int eval_chunk_size = 4096;
+constexpr const char* checkpoint_name = "model.ckpt";
 
 void PrintHelp() {
   std::printf(
@@ -85,26 +86,70 @@ void PrintHelp() {
       "(включая\n"
       "отсутствующий или пустой чекпоинт), 1 ошибка выполнения или "
       "записи.\n",
-      kCheckpointName, kDefaultEpochs, kDefaultLr, kDefaultBatchSize,
-      kDefaultSeed);
+      checkpoint_name, default_epochs, default_lr, default_batch_size,
+      default_seed);
 }
 
 struct Args {
   std::string mode = "eval";
   std::string input;
   std::string output;
-  int epochs = kDefaultEpochs;
-  float lr = kDefaultLr;
-  int batch_size = kDefaultBatchSize;
-  unsigned seed = kDefaultSeed;
+  int epochs = default_epochs;
+  float lr = default_lr;
+  int batch_size = default_batch_size;
+  unsigned seed = default_seed;
   bool help = false;
 };
+
+using NextValueFn = std::function<const char*(const char*)>;
+
+// Разбирает один из "числовых" аргументов режима train (--epochs/--lr/
+// --batch-size/--seed). *matched сообщает вызывающему коду, был ли arg вообще
+// одним из них:
+//   *matched == false            -- arg не из этой группы, нужно смотреть
+//                                    дальше;
+//   *matched == true, вернула true  -- значение успешно разобрано;
+//   *matched == true, вернула false -- значению неоткуда взяться (ошибка 2).
+// Вынесено из ParseArgs отдельной функцией, чтобы не собирать весь разбор
+// аргументов в одной длинной цепочке if/else if.
+bool ParseTrainingArg(const std::string& arg, const NextValueFn& next_value,
+                      Args* args, bool* matched) {
+  *matched = true;
+  if (arg == "--epochs") {
+    const char* v = next_value("--epochs");
+    if (v == nullptr) {
+      return false;
+    }
+    args->epochs = std::atoi(v);
+  } else if (arg == "--lr") {
+    const char* v = next_value("--lr");
+    if (v == nullptr) {
+      return false;
+    }
+    args->lr = static_cast<float>(std::atof(v));
+  } else if (arg == "--batch-size") {
+    const char* v = next_value("--batch-size");
+    if (v == nullptr) {
+      return false;
+    }
+    args->batch_size = std::atoi(v);
+  } else if (arg == "--seed") {
+    const char* v = next_value("--seed");
+    if (v == nullptr) {
+      return false;
+    }
+    args->seed = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
+  } else {
+    *matched = false;
+  }
+  return true;
+}
 
 // Возвращает false при неизвестном или неполном аргументе (ошибка 2).
 bool ParseArgs(int argc, char** argv, Args* args) {
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
-    auto next_value = [&](const char* name) -> const char* {
+    NextValueFn next_value = [&](const char* name) -> const char* {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "Аргументу %s нужно значение\n", name);
         return nullptr;
@@ -114,38 +159,43 @@ bool ParseArgs(int argc, char** argv, Args* args) {
 
     if (arg == "--help" || arg == "-h") {
       args->help = true;
-    } else if (arg == "--mode") {
+      continue;
+    }
+    if (arg == "--mode") {
       const char* v = next_value("--mode");
-      if (v == nullptr) return false;
+      if (v == nullptr) {
+        return false;
+      }
       args->mode = v;
-    } else if (arg == "--input") {
+      continue;
+    }
+    if (arg == "--input") {
       const char* v = next_value("--input");
-      if (v == nullptr) return false;
+      if (v == nullptr) {
+        return false;
+      }
       args->input = v;
-    } else if (arg == "--output") {
+      continue;
+    }
+    if (arg == "--output") {
       const char* v = next_value("--output");
-      if (v == nullptr) return false;
+      if (v == nullptr) {
+        return false;
+      }
       args->output = v;
-    } else if (arg == "--epochs") {
-      const char* v = next_value("--epochs");
-      if (v == nullptr) return false;
-      args->epochs = std::atoi(v);
-    } else if (arg == "--lr") {
-      const char* v = next_value("--lr");
-      if (v == nullptr) return false;
-      args->lr = static_cast<float>(std::atof(v));
-    } else if (arg == "--batch-size") {
-      const char* v = next_value("--batch-size");
-      if (v == nullptr) return false;
-      args->batch_size = std::atoi(v);
-    } else if (arg == "--seed") {
-      const char* v = next_value("--seed");
-      if (v == nullptr) return false;
-      args->seed = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
-    } else {
-      std::fprintf(stderr, "Неизвестный аргумент: %s\n", arg.c_str());
+      continue;
+    }
+
+    bool matched = false;
+    if (!ParseTrainingArg(arg, next_value, args, &matched)) {
       return false;
     }
+    if (matched) {
+      continue;
+    }
+
+    std::fprintf(stderr, "Неизвестный аргумент: %s\n", arg.c_str());
+    return false;
   }
   return true;
 }
@@ -246,17 +296,41 @@ class DeviceArray {
   DeviceArray(const DeviceArray&) = delete;
   DeviceArray& operator=(const DeviceArray&) = delete;
 
-  float* get() const { return ptr_; }
+  float* Get() const { return ptr_; }
 
  private:
   float* ptr_ = nullptr;
 };
 
+// Копирует один батч (n_rows строк, начиная с indices[start]) на GPU и
+// делает по нему один шаг Forward+Backward+SGD. Вынесено из TrainLoop
+// отдельной функцией, чтобы не вкладывать три уровня циклов и вызовы Mlp в
+// одну функцию.
+void RunBatch(const Args& args, const std::vector<float>& h_x,
+              const std::vector<float>& h_y, const std::vector<int>& indices,
+              int start, int n_rows, std::vector<float>* h_x_batch,
+              std::vector<float>* h_y_batch, Mlp* mlp, float* d_x_batch,
+              float* d_y_batch, float* d_y_hat) {
+  for (int i = 0; i < n_rows; ++i) {
+    int idx = indices[start + i];
+    (*h_x_batch)[i] = h_x[idx];
+    (*h_y_batch)[i] = h_y[idx];
+  }
+  CUDA_CHECK(cudaMemcpy(d_x_batch, h_x_batch->data(), n_rows * sizeof(float),
+                        cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(d_y_batch, h_y_batch->data(), n_rows * sizeof(float),
+                        cudaMemcpyHostToDevice));
+
+  mlp->Forward(d_x_batch, n_rows, d_y_hat);
+  mlp->Backward(d_x_batch, d_y_hat, d_y_batch, n_rows);
+  mlp->SgdStep(args.lr);
+}
+
 // Один полный проход mini-batch SGD по всем эпохам: каждую эпоху
-// перемешиваем индексы, затем идём батч за батчем. Последний батч в эпохе
-// может быть короче batch_size — используем фактическое число строк
-// n_rows, память под батч уже выделена на max_batch (без cudaMalloc внутри
-// цикла).
+// перемешиваем индексы, затем идём батч за батчем (сам батч — см. RunBatch
+// выше). Последний батч в эпохе может быть короче batch_size — используем
+// фактическое число строк n_rows, память под батч уже выделена на
+// max_batch (без cudaMalloc внутри цикла).
 void TrainLoop(const Args& args, const std::vector<float>& h_x,
                const std::vector<float>& h_y, int n_total, Mlp* mlp,
                float* d_x_batch, float* d_y_batch, float* d_y_hat) {
@@ -276,19 +350,8 @@ void TrainLoop(const Args& args, const std::vector<float>& h_x,
       if (start + n_rows > n_total) {
         n_rows = n_total - start;
       }
-      for (int i = 0; i < n_rows; ++i) {
-        int idx = indices[start + i];
-        h_x_batch[i] = h_x[idx];
-        h_y_batch[i] = h_y[idx];
-      }
-      CUDA_CHECK(cudaMemcpy(d_x_batch, h_x_batch.data(), n_rows * sizeof(float),
-                            cudaMemcpyHostToDevice));
-      CUDA_CHECK(cudaMemcpy(d_y_batch, h_y_batch.data(), n_rows * sizeof(float),
-                            cudaMemcpyHostToDevice));
-
-      mlp->Forward(d_x_batch, n_rows, d_y_hat);
-      mlp->Backward(d_x_batch, d_y_hat, d_y_batch, n_rows);
-      mlp->SgdStep(args.lr);
+      RunBatch(args, h_x, h_y, indices, start, n_rows, &h_x_batch, &h_y_batch,
+               mlp, d_x_batch, d_y_batch, d_y_hat);
     }
   }
 }
@@ -310,6 +373,18 @@ float ComputeDatasetMse(Mlp* mlp, const float* d_x_all, const float* d_y_all,
     processed += rows;
   }
   return sum_sq / static_cast<float>(processed);
+}
+
+// Копирует train-данные целиком на GPU в заранее выделенные буферы.
+// Вынесено из RunTrain отдельной функцией вместе с остальными хелперами
+// ниже, чтобы не собирать весь разбор режима train в одной функции.
+void UploadTrainData(const std::vector<float>& h_x,
+                     const std::vector<float>& h_y, int n_total, float* d_x_all,
+                     float* d_y_all) {
+  CUDA_CHECK(cudaMemcpy(d_x_all, h_x.data(), n_total * sizeof(float),
+                        cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(d_y_all, h_y.data(), n_total * sizeof(float),
+                        cudaMemcpyHostToDevice));
 }
 
 int RunTrain(const Args& args) {
@@ -338,19 +413,16 @@ int RunTrain(const Args& args) {
   DeviceArray d_x_batch(max_batch);
   DeviceArray d_y_batch(max_batch);
   DeviceArray d_y_hat(max_batch);
-  CUDA_CHECK(cudaMemcpy(d_x_all.get(), h_x.data(), n_total * sizeof(float),
-                        cudaMemcpyHostToDevice));
-  CUDA_CHECK(cudaMemcpy(d_y_all.get(), h_y.data(), n_total * sizeof(float),
-                        cudaMemcpyHostToDevice));
+  UploadTrainData(h_x, h_y, n_total, d_x_all.Get(), d_y_all.Get());
 
   Mlp mlp(max_batch);
   mlp.InitRandom(args.seed);
 
-  TrainLoop(args, h_x, h_y, n_total, &mlp, d_x_batch.get(), d_y_batch.get(),
-            d_y_hat.get());
+  TrainLoop(args, h_x, h_y, n_total, &mlp, d_x_batch.Get(), d_y_batch.Get(),
+            d_y_hat.Get());
 
-  float train_mse = ComputeDatasetMse(&mlp, d_x_all.get(), d_y_all.get(),
-                                      n_total, max_batch, d_y_hat.get());
+  float train_mse = ComputeDatasetMse(&mlp, d_x_all.Get(), d_y_all.Get(),
+                                      n_total, max_batch, d_y_hat.Get());
   std::printf("train MSE: %.6f (по %d примерам)\n", train_mse, n_total);
 
   if (!mlp.SaveCheckpoint(args.output.c_str())) {
@@ -359,6 +431,25 @@ int RunTrain(const Args& args) {
     return 1;
   }
   return 0;
+}
+
+// Прогоняет Forward по всем входным x чанками по max_batch строк и
+// складывает предсказания в *h_y_hat. Вынесено из RunEval отдельной
+// функцией по той же причине, что и UploadTrainData выше.
+void EvalChunks(Mlp* mlp, const std::vector<float>& h_x, int max_batch,
+                float* d_x, float* d_y_hat, std::vector<float>* h_y_hat) {
+  int n_total = static_cast<int>(h_x.size());
+  for (int start = 0; start < n_total; start += max_batch) {
+    int n_rows = max_batch;
+    if (start + n_rows > n_total) {
+      n_rows = n_total - start;
+    }
+    CUDA_CHECK(cudaMemcpy(d_x, h_x.data() + start, n_rows * sizeof(float),
+                          cudaMemcpyHostToDevice));
+    mlp->Forward(d_x, n_rows, d_y_hat);
+    CUDA_CHECK(cudaMemcpy(h_y_hat->data() + start, d_y_hat,
+                          n_rows * sizeof(float), cudaMemcpyDeviceToHost));
+  }
 }
 
 int RunEval(const Args& args) {
@@ -372,9 +463,9 @@ int RunEval(const Args& args) {
     return 2;
   }
 
-  std::string ckpt_path = DirName(args.input) + "/" + kCheckpointName;
+  std::string ckpt_path = DirName(args.input) + "/" + checkpoint_name;
   int n_total = static_cast<int>(h_x.size());
-  int max_batch = n_total <= kEvalChunkSize ? n_total : kEvalChunkSize;
+  int max_batch = n_total <= eval_chunk_size ? n_total : eval_chunk_size;
   Mlp mlp(max_batch);
 
   if (!mlp.LoadCheckpoint(ckpt_path.c_str())) {
@@ -388,17 +479,7 @@ int RunEval(const Args& args) {
   DeviceArray d_x(max_batch);
   DeviceArray d_y_hat(max_batch);
   std::vector<float> h_y_hat(n_total);
-  for (int start = 0; start < n_total; start += max_batch) {
-    int n_rows = max_batch;
-    if (start + n_rows > n_total) {
-      n_rows = n_total - start;
-    }
-    CUDA_CHECK(cudaMemcpy(d_x.get(), h_x.data() + start, n_rows * sizeof(float),
-                          cudaMemcpyHostToDevice));
-    mlp.Forward(d_x.get(), n_rows, d_y_hat.get());
-    CUDA_CHECK(cudaMemcpy(h_y_hat.data() + start, d_y_hat.get(),
-                          n_rows * sizeof(float), cudaMemcpyDeviceToHost));
-  }
+  EvalChunks(&mlp, h_x, max_batch, d_x.Get(), d_y_hat.Get(), &h_y_hat);
 
   if (!WritePredictions(args.output, h_y_hat)) {
     std::fprintf(stderr, "Не удалось записать предсказания в %s\n",

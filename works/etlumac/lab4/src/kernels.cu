@@ -10,10 +10,10 @@
 
 namespace {
 
-constexpr int kThreadsPerBlock = 256;
+constexpr int threads_per_block = 256;
 
 inline int BlocksFor(int total_threads) {
-  return (total_threads + kThreadsPerBlock - 1) / kThreadsPerBlock;
+  return (total_threads + threads_per_block - 1) / threads_per_block;
 }
 
 // ---------------------------------------------------------------------
@@ -81,7 +81,7 @@ __global__ void HiddenGradKernel(const float* d_out, const float* w2,
 __global__ void ColumnWeightedSumKernel(const float* mat, int n_rows,
                                         int n_cols, const float* row_scale,
                                         float* out) {
-  __shared__ float partial[kThreadsPerBlock];
+  __shared__ float partial[threads_per_block];
 
   int col = blockIdx.y;
   int row = blockIdx.x * blockDim.x + threadIdx.x;
@@ -125,7 +125,7 @@ __global__ void SgdUpdateKernel(float* param, const float* grad, int n,
 __global__ void SquaredErrorReduceKernel(const float* y_hat,
                                          const float* y_true, int n,
                                          float* result) {
-  __shared__ float partial[kThreadsPerBlock];
+  __shared__ float partial[threads_per_block];
 
   int tid = threadIdx.x;
   int idx = blockIdx.x * blockDim.x + tid;
@@ -154,28 +154,28 @@ __global__ void SquaredErrorReduceKernel(const float* y_hat,
 
 void LaunchLinear1Forward(const float* x, const float* w1, const float* b1,
                           int n_rows, float* z1) {
-  int total = n_rows * kHiddenDim;
-  Linear1ForwardKernel<<<BlocksFor(total), kThreadsPerBlock>>>(
-      x, w1, b1, n_rows, kHiddenDim, z1);
+  int total = n_rows * hidden_dim;
+  Linear1ForwardKernel<<<BlocksFor(total), threads_per_block>>>(
+      x, w1, b1, n_rows, hidden_dim, z1);
 }
 
 void LaunchLinear2Forward(const float* a1, const float* w2, const float* b2,
                           int n_rows, float* y) {
-  Linear2ForwardKernel<<<BlocksFor(n_rows), kThreadsPerBlock>>>(
-      a1, w2, b2, n_rows, kHiddenDim, y);
+  Linear2ForwardKernel<<<BlocksFor(n_rows), threads_per_block>>>(
+      a1, w2, b2, n_rows, hidden_dim, y);
 }
 
 void LaunchOutputGrad(const float* y_hat, const float* y_true, int n_rows,
                       float* d_out) {
-  OutputGradKernel<<<BlocksFor(n_rows), kThreadsPerBlock>>>(y_hat, y_true,
-                                                            n_rows, d_out);
+  OutputGradKernel<<<BlocksFor(n_rows), threads_per_block>>>(y_hat, y_true,
+                                                             n_rows, d_out);
 }
 
 void LaunchHiddenGrad(const float* d_out, const float* w2, int n_rows,
                       float* d_a1) {
-  int total = n_rows * kHiddenDim;
-  HiddenGradKernel<<<BlocksFor(total), kThreadsPerBlock>>>(d_out, w2, n_rows,
-                                                           kHiddenDim, d_a1);
+  int total = n_rows * hidden_dim;
+  HiddenGradKernel<<<BlocksFor(total), threads_per_block>>>(d_out, w2, n_rows,
+                                                            hidden_dim, d_a1);
 }
 
 void LaunchColumnWeightedSum(const float* mat, int n_rows, int n_cols,
@@ -183,16 +183,16 @@ void LaunchColumnWeightedSum(const float* mat, int n_rows, int n_cols,
   // Сетка блоков двумерная: по оси x — блоки внутри одного столбца (сколько
   // нужно, чтобы покрыть n_rows строк), по оси y — сами столбцы (n_cols).
   dim3 grid(BlocksFor(n_rows), n_cols);
-  ColumnWeightedSumKernel<<<grid, kThreadsPerBlock>>>(mat, n_rows, n_cols,
-                                                      row_scale, out);
+  ColumnWeightedSumKernel<<<grid, threads_per_block>>>(mat, n_rows, n_cols,
+                                                       row_scale, out);
 }
 
 void LaunchSgdUpdate(float* param, const float* grad, int n, float lr) {
-  SgdUpdateKernel<<<BlocksFor(n), kThreadsPerBlock>>>(param, grad, n, lr);
+  SgdUpdateKernel<<<BlocksFor(n), threads_per_block>>>(param, grad, n, lr);
 }
 
 void LaunchSquaredErrorReduce(const float* y_hat, const float* y_true, int n,
                               float* result) {
-  SquaredErrorReduceKernel<<<BlocksFor(n), kThreadsPerBlock>>>(y_hat, y_true, n,
-                                                               result);
+  SquaredErrorReduceKernel<<<BlocksFor(n), threads_per_block>>>(y_hat, y_true,
+                                                                n, result);
 }
