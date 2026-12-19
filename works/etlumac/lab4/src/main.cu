@@ -103,6 +103,18 @@ struct Args {
 
 using NextValueFn = std::function<const char*(const char*)>;
 
+// Забирает значение аргумента name (следующий элемент argv) в *out.
+// false — если значения нет (next_value уже напечатала сообщение).
+bool ReadValue(const NextValueFn& next_value, const char* name,
+               std::string* out) {
+  const char* v = next_value(name);
+  if (v == nullptr) {
+    return false;
+  }
+  *out = v;
+  return true;
+}
+
 // Разбирает один из "числовых" аргументов режима train (--epochs/--lr/
 // --batch-size/--seed). *matched сообщает вызывающему коду, был ли arg вообще
 // одним из них:
@@ -110,45 +122,64 @@ using NextValueFn = std::function<const char*(const char*)>;
 //                                    дальше;
 //   *matched == true, вернула true  -- значение успешно разобрано;
 //   *matched == true, вернула false -- значению неоткуда взяться (ошибка 2).
-// Вынесено из ParseArgs отдельной функцией, чтобы не собирать весь разбор
-// аргументов в одной длинной цепочке if/else if.
 bool ParseTrainingArg(const std::string& arg, const NextValueFn& next_value,
                       Args* args, bool* matched) {
-  *matched = true;
+  *matched = arg == "--epochs" || arg == "--lr" || arg == "--batch-size" ||
+             arg == "--seed";
+  if (!*matched) {
+    return true;
+  }
+  std::string v;
+  if (!ReadValue(next_value, arg.c_str(), &v)) {
+    return false;
+  }
   if (arg == "--epochs") {
-    const char* v = next_value("--epochs");
-    if (v == nullptr) {
-      return false;
-    }
-    args->epochs = std::atoi(v);
+    args->epochs = std::atoi(v.c_str());
   } else if (arg == "--lr") {
-    const char* v = next_value("--lr");
-    if (v == nullptr) {
-      return false;
-    }
-    args->lr = static_cast<float>(std::atof(v));
+    args->lr = static_cast<float>(std::atof(v.c_str()));
   } else if (arg == "--batch-size") {
-    const char* v = next_value("--batch-size");
-    if (v == nullptr) {
-      return false;
-    }
-    args->batch_size = std::atoi(v);
-  } else if (arg == "--seed") {
-    const char* v = next_value("--seed");
-    if (v == nullptr) {
-      return false;
-    }
-    args->seed = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
+    args->batch_size = std::atoi(v.c_str());
   } else {
-    *matched = false;
+    args->seed = static_cast<unsigned>(std::strtoul(v.c_str(), nullptr, 10));
+  }
+  return true;
+}
+
+// Разбирает один аргумент командной строки (вместе с его значением, если оно
+// нужно). false — неизвестный или неполный аргумент (ошибка 2).
+bool ParseOneArg(const std::string& arg, const NextValueFn& next_value,
+                 Args* args) {
+  if (arg == "--help" || arg == "-h") {
+    args->help = true;
+    return true;
+  }
+  if (arg == "--mode") {
+    return ReadValue(next_value, "--mode", &args->mode);
+  }
+  if (arg == "--input") {
+    return ReadValue(next_value, "--input", &args->input);
+  }
+  if (arg == "--output") {
+    return ReadValue(next_value, "--output", &args->output);
+  }
+
+  bool matched = false;
+  if (!ParseTrainingArg(arg, next_value, args, &matched)) {
+    return false;
+  }
+  if (!matched) {
+    std::fprintf(stderr, "Неизвестный аргумент: %s\n", arg.c_str());
+    return false;
   }
   return true;
 }
 
 // Возвращает false при неизвестном или неполном аргументе (ошибка 2).
+// Сам разбор одного аргумента — в ParseOneArg; здесь только проход по argv и
+// выдача следующего элемента argv как значения аргумента.
 bool ParseArgs(int argc, char** argv, Args* args) {
   for (int i = 1; i < argc; ++i) {
-    std::string arg = argv[i];
+    const std::string arg = argv[i];
     NextValueFn next_value = [&](const char* name) -> const char* {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "Аргументу %s нужно значение\n", name);
@@ -156,46 +187,9 @@ bool ParseArgs(int argc, char** argv, Args* args) {
       }
       return argv[++i];
     };
-
-    if (arg == "--help" || arg == "-h") {
-      args->help = true;
-      continue;
-    }
-    if (arg == "--mode") {
-      const char* v = next_value("--mode");
-      if (v == nullptr) {
-        return false;
-      }
-      args->mode = v;
-      continue;
-    }
-    if (arg == "--input") {
-      const char* v = next_value("--input");
-      if (v == nullptr) {
-        return false;
-      }
-      args->input = v;
-      continue;
-    }
-    if (arg == "--output") {
-      const char* v = next_value("--output");
-      if (v == nullptr) {
-        return false;
-      }
-      args->output = v;
-      continue;
-    }
-
-    bool matched = false;
-    if (!ParseTrainingArg(arg, next_value, args, &matched)) {
+    if (!ParseOneArg(arg, next_value, args)) {
       return false;
     }
-    if (matched) {
-      continue;
-    }
-
-    std::fprintf(stderr, "Неизвестный аргумент: %s\n", arg.c_str());
-    return false;
   }
   return true;
 }

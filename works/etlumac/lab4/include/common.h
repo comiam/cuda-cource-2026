@@ -31,27 +31,29 @@ constexpr int offset_w2 = offset_b1 + hidden_dim;   // 32
 constexpr int offset_b2 = offset_w2 + hidden_dim;   // 48
 constexpr int num_params = offset_b2 + output_dim;  // 49
 
-// Проверка ошибок CUDA Runtime API. Используем макрос, чтобы в сообщении
-// об ошибке сразу было видно файл и строку вызова.
-#define CUDA_CHECK(expr)                                                 \
-  do {                                                                   \
-    cudaError_t err_ = (expr);                                           \
-    if (err_ != cudaSuccess) {                                           \
-      std::fprintf(stderr, "CUDA error %s:%d: %s\n", __FILE__, __LINE__, \
-                   cudaGetErrorString(err_));                            \
-      std::exit(1);                                                      \
-    }                                                                    \
-  } while (0)
+// Проверка ошибок CUDA Runtime API. Сама проверка — в обычной inline-функции,
+// а макрос только подставляет файл и строку вызова. Так в каждом месте
+// вызова остаётся один вызов функции, а не развёрнутый if, и функции с
+// несколькими CUDA_CHECK подряд (например, Mlp::AllocateBuffers) не
+// раздуваются по сложности.
+inline void CheckCuda(cudaError_t err, const char* file, int line) {
+  if (err != cudaSuccess) {
+    std::fprintf(stderr, "CUDA error %s:%d: %s\n", file, line,
+                 cudaGetErrorString(err));
+    std::exit(1);
+  }
+}
 
 // Проверка ошибок cuDNN, тем же способом.
-#define CUDNN_CHECK(expr)                                                 \
-  do {                                                                    \
-    cudnnStatus_t status_ = (expr);                                       \
-    if (status_ != CUDNN_STATUS_SUCCESS) {                                \
-      std::fprintf(stderr, "cuDNN error %s:%d: %s\n", __FILE__, __LINE__, \
-                   cudnnGetErrorString(status_));                         \
-      std::exit(1);                                                       \
-    }                                                                     \
-  } while (0)
+inline void CheckCudnn(cudnnStatus_t status, const char* file, int line) {
+  if (status != CUDNN_STATUS_SUCCESS) {
+    std::fprintf(stderr, "cuDNN error %s:%d: %s\n", file, line,
+                 cudnnGetErrorString(status));
+    std::exit(1);
+  }
+}
+
+#define CUDA_CHECK(expr) CheckCuda((expr), __FILE__, __LINE__)
+#define CUDNN_CHECK(expr) CheckCudnn((expr), __FILE__, __LINE__)
 
 #endif  // LAB4_COMMON_H_
