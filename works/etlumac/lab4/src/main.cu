@@ -1,0 +1,435 @@
+// Lab 4: cuDNN Perceptron — консольная программа.
+//
+// Как устроен main.cu: только разбор аргументов, чтение/запись файлов и
+// организация mini-batch SGD цикла. Вся арифметика сети — в mlp.h/mlp.cu и
+// kernels.h/kernels.cu.
+//
+// Режимы (см. SUBMISSION_CONTRACT.md и lab4.md):
+//   --mode train --input train.txt --output model.ckpt
+//       train.txt: пары "x y" по одной на строку. Обучает сеть с нуля на
+//       переданных y (для отладки y может отличаться от sin(x)).
+//       Сохраняет веса в --output (путь к файлу чекпоинта на выбор
+//       пользователя).
+//   --mode eval --input test.txt --output predictions.txt   (или без --mode)
+//       test.txt: по одному x на строку. Загружает чекпоинт "model.ckpt"
+//       из каталога, где лежит --input (не из --output!). Пишет в --output
+//       по одному числу на строку, в порядке входа, без заголовка.
+//
+// Коды возврата: 0 — успех, 2 — неверные аргументы или входные данные
+// (включая нечитаемый вход и отсутствующий/пустой чекпоинт), 1 — ошибка
+// выполнения или записи результата.
+
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "common.h"
+#include "mlp.h"
+
+namespace {
+
+constexpr int kDefaultEpochs = 2000;
+constexpr float kDefaultLr = 0.05f;
+constexpr int kDefaultBatchSize = 64;
+constexpr unsigned kDefaultSeed = 42;
+constexpr int kEvalChunkSize = 4096;
+constexpr const char* kCheckpointName = "model.ckpt";
+
+void PrintHelp() {
+  std::printf(
+      "Lab 4: cuDNN Perceptron — обучение и применение MLP 1->16->1 для "
+      "sin(x)\n\n"
+      "Использование:\n"
+      "  ./submission --mode train --input <файл> --output <файл> "
+      "[опции]\n"
+      "  ./submission [--mode eval] --input <файл> --output <файл> "
+      "[опции]\n\n"
+      "Режимы:\n"
+      "  train   Читает из --input пары \"x y\" (по одной на строку),\n"
+      "          обучает сеть с нуля и сохраняет веса в файл --output.\n"
+      "  eval    Режим по умолчанию. Читает из --input по одному x на\n"
+      "          строку, загружает чекпоинт \"%s\" из каталога файла\n"
+      "          --input и пишет в --output по одному числу на строку, в\n"
+      "          порядке входа, без заголовка. Обучающие данные не нужны;\n"
+      "          веса не меняются.\n\n"
+      "Общие аргументы:\n"
+      "  --input <файл>    Путь к входному файлу. Обязателен.\n"
+      "  --output <файл>   Путь к выходному файлу. Обязателен.\n"
+      "  --mode <режим>    train или eval. По умолчанию eval.\n"
+      "  --help            Показать эту справку и выйти с кодом 0.\n\n"
+      "Аргументы режима train (необязательные, со значениями по "
+      "умолчанию):\n"
+      "  --epochs <N>       Число эпох обучения. По умолчанию %d.\n"
+      "  --lr <F>           Скорость обучения (learning rate). По "
+      "умолчанию %.3f.\n"
+      "  --batch-size <N>   Размер мини-батча. По умолчанию %d.\n"
+      "  --seed <N>         Seed для инициализации весов и "
+      "перемешивания. По умолчанию %u.\n\n"
+      "Форматы файлов:\n"
+      "  train.txt (вход train):   \"<x> <y>\\n\" на строку, оба числа "
+      "float.\n"
+      "  test.txt  (вход eval):    \"<x>\\n\" на строку.\n"
+      "  predictions.txt (выход eval): \"<y_hat>\\n\" на строку, без "
+      "заголовка.\n"
+      "  model.ckpt (выход train, вход eval): свой текстовый формат, "
+      "см. README.\n\n"
+      "Коды возврата: 0 успех, 2 неверные аргументы/входные данные "
+      "(включая\n"
+      "отсутствующий или пустой чекпоинт), 1 ошибка выполнения или "
+      "записи.\n",
+      kCheckpointName, kDefaultEpochs, kDefaultLr, kDefaultBatchSize,
+      kDefaultSeed);
+}
+
+struct Args {
+  std::string mode = "eval";
+  std::string input;
+  std::string output;
+  int epochs = kDefaultEpochs;
+  float lr = kDefaultLr;
+  int batch_size = kDefaultBatchSize;
+  unsigned seed = kDefaultSeed;
+  bool help = false;
+};
+
+// Возвращает false при неизвестном или неполном аргументе (ошибка 2).
+bool ParseArgs(int argc, char** argv, Args* args) {
+  for (int i = 1; i < argc; ++i) {
+    std::string arg = argv[i];
+    auto next_value = [&](const char* name) -> const char* {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "Аргументу %s нужно значение\n", name);
+        return nullptr;
+      }
+      return argv[++i];
+    };
+
+    if (arg == "--help" || arg == "-h") {
+      args->help = true;
+    } else if (arg == "--mode") {
+      const char* v = next_value("--mode");
+      if (v == nullptr) return false;
+      args->mode = v;
+    } else if (arg == "--input") {
+      const char* v = next_value("--input");
+      if (v == nullptr) return false;
+      args->input = v;
+    } else if (arg == "--output") {
+      const char* v = next_value("--output");
+      if (v == nullptr) return false;
+      args->output = v;
+    } else if (arg == "--epochs") {
+      const char* v = next_value("--epochs");
+      if (v == nullptr) return false;
+      args->epochs = std::atoi(v);
+    } else if (arg == "--lr") {
+      const char* v = next_value("--lr");
+      if (v == nullptr) return false;
+      args->lr = static_cast<float>(std::atof(v));
+    } else if (arg == "--batch-size") {
+      const char* v = next_value("--batch-size");
+      if (v == nullptr) return false;
+      args->batch_size = std::atoi(v);
+    } else if (arg == "--seed") {
+      const char* v = next_value("--seed");
+      if (v == nullptr) return false;
+      args->seed = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
+    } else {
+      std::fprintf(stderr, "Неизвестный аргумент: %s\n", arg.c_str());
+      return false;
+    }
+  }
+  return true;
+}
+
+// Каталог файла по его пути: "a/b/c.txt" -> "a/b", "c.txt" -> ".".
+std::string DirName(const std::string& path) {
+  std::size_t pos = path.find_last_of('/');
+  if (pos == std::string::npos) {
+    return ".";
+  }
+  if (pos == 0) {
+    return "/";
+  }
+  return path.substr(0, pos);
+}
+
+// Читает пары "x y" по одной на строку. false — если файл не открылся или
+// в нём нет ни одной корректной строки с двумя числами.
+bool ReadPairs(const std::string& path, std::vector<float>* xs,
+               std::vector<float>* ys) {
+  std::ifstream file(path);
+  if (!file.is_open()) {
+    return false;
+  }
+  std::string line;
+  while (std::getline(file, line)) {
+    if (line.find_first_not_of(" \t\r\n") == std::string::npos) {
+      continue;  // пустая строка
+    }
+    std::istringstream iss(line);
+    float x = 0.0f;
+    float y = 0.0f;
+    if (!(iss >> x >> y)) {
+      return false;  // битая строка — считаем входные данные неверными
+    }
+    xs->push_back(x);
+    ys->push_back(y);
+  }
+  return !xs->empty();
+}
+
+// Читает по одному x на строку. Аналогично ReadPairs по правилам ошибок.
+bool ReadSingles(const std::string& path, std::vector<float>* xs) {
+  std::ifstream file(path);
+  if (!file.is_open()) {
+    return false;
+  }
+  std::string line;
+  while (std::getline(file, line)) {
+    if (line.find_first_not_of(" \t\r\n") == std::string::npos) {
+      continue;
+    }
+    std::istringstream iss(line);
+    float x = 0.0f;
+    if (!(iss >> x)) {
+      return false;
+    }
+    xs->push_back(x);
+  }
+  return !xs->empty();
+}
+
+bool WritePredictions(const std::string& path, const std::vector<float>& ys) {
+  std::ofstream file(path);
+  if (!file.is_open()) {
+    return false;
+  }
+  file.precision(9);
+  for (float y : ys) {
+    file << y << "\n";
+    if (!file.good()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Детерминированная перестановка индексов [0, n) для перемешивания train
+// между эпохами (воспроизводимо благодаря seed).
+void ShuffleIndices(std::vector<int>* indices, unsigned seed) {
+  std::mt19937 rng(seed);
+  for (std::size_t i = indices->size(); i > 1; --i) {
+    std::uniform_int_distribution<std::size_t> dist(0, i - 1);
+    std::size_t j = dist(rng);
+    std::swap((*indices)[i - 1], (*indices)[j]);
+  }
+}
+
+// RAII-обёртка над cudaMalloc/cudaFree на массив float на device: без неё
+// пришлось бы руками звать cudaFree на каждом пути выхода из функции
+// (успех, ошибка, ранний return), и легко забыть один из них.
+class DeviceArray {
+ public:
+  explicit DeviceArray(int count) {
+    CUDA_CHECK(cudaMalloc(&ptr_, count * sizeof(float)));
+  }
+  ~DeviceArray() { cudaFree(ptr_); }
+  DeviceArray(const DeviceArray&) = delete;
+  DeviceArray& operator=(const DeviceArray&) = delete;
+
+  float* get() const { return ptr_; }
+
+ private:
+  float* ptr_ = nullptr;
+};
+
+// Один полный проход mini-batch SGD по всем эпохам: каждую эпоху
+// перемешиваем индексы, затем идём батч за батчем. Последний батч в эпохе
+// может быть короче batch_size — используем фактическое число строк
+// n_rows, память под батч уже выделена на max_batch (без cudaMalloc внутри
+// цикла).
+void TrainLoop(const Args& args, const std::vector<float>& h_x,
+               const std::vector<float>& h_y, int n_total, Mlp* mlp,
+               float* d_x_batch, float* d_y_batch, float* d_y_hat) {
+  std::vector<int> indices(n_total);
+  for (int i = 0; i < n_total; ++i) {
+    indices[i] = i;
+  }
+  int max_batch = args.batch_size <= n_total ? args.batch_size : n_total;
+  std::vector<float> h_x_batch(max_batch);
+  std::vector<float> h_y_batch(max_batch);
+
+  for (int epoch = 0; epoch < args.epochs; ++epoch) {
+    ShuffleIndices(&indices, args.seed + static_cast<unsigned>(epoch));
+
+    for (int start = 0; start < n_total; start += args.batch_size) {
+      int n_rows = args.batch_size;
+      if (start + n_rows > n_total) {
+        n_rows = n_total - start;
+      }
+      for (int i = 0; i < n_rows; ++i) {
+        int idx = indices[start + i];
+        h_x_batch[i] = h_x[idx];
+        h_y_batch[i] = h_y[idx];
+      }
+      CUDA_CHECK(cudaMemcpy(d_x_batch, h_x_batch.data(), n_rows * sizeof(float),
+                            cudaMemcpyHostToDevice));
+      CUDA_CHECK(cudaMemcpy(d_y_batch, h_y_batch.data(), n_rows * sizeof(float),
+                            cudaMemcpyHostToDevice));
+
+      mlp->Forward(d_x_batch, n_rows, d_y_hat);
+      mlp->Backward(d_x_batch, d_y_hat, d_y_batch, n_rows);
+      mlp->SgdStep(args.lr);
+    }
+  }
+}
+
+// MSE по всему датасету одним проходом чанками по max_batch строк (веса не
+// меняются). Используется для финального train MSE, который печатаем в
+// stdout для отчёта.
+float ComputeDatasetMse(Mlp* mlp, const float* d_x_all, const float* d_y_all,
+                        int n_total, int max_batch, float* d_y_hat) {
+  float sum_sq = 0.0f;
+  int processed = 0;
+  for (int start = 0; start < n_total; start += max_batch) {
+    int rows = max_batch;
+    if (start + rows > n_total) {
+      rows = n_total - start;
+    }
+    mlp->Forward(d_x_all + start, rows, d_y_hat);
+    sum_sq += mlp->SumSquaredError(d_y_hat, d_y_all + start, rows);
+    processed += rows;
+  }
+  return sum_sq / static_cast<float>(processed);
+}
+
+int RunTrain(const Args& args) {
+  std::vector<float> h_x;
+  std::vector<float> h_y;
+  if (!ReadPairs(args.input, &h_x, &h_y)) {
+    std::fprintf(stderr,
+                 "Не удалось прочитать обучающие данные из %s (ожидались "
+                 "строки \"x y\")\n",
+                 args.input.c_str());
+    return 2;
+  }
+  if (args.batch_size <= 0) {
+    std::fprintf(stderr, "--batch-size должен быть положительным\n");
+    return 2;
+  }
+
+  int n_total = static_cast<int>(h_x.size());
+  int max_batch = args.batch_size <= n_total ? args.batch_size : n_total;
+
+  // Буферы на весь датасет и на один батч выделяются один раз и
+  // переиспользуются между эпохами/батчами (без cudaMalloc внутри цикла).
+  // DeviceArray сама освободит их на любом пути выхода из функции.
+  DeviceArray d_x_all(n_total);
+  DeviceArray d_y_all(n_total);
+  DeviceArray d_x_batch(max_batch);
+  DeviceArray d_y_batch(max_batch);
+  DeviceArray d_y_hat(max_batch);
+  CUDA_CHECK(cudaMemcpy(d_x_all.get(), h_x.data(), n_total * sizeof(float),
+                        cudaMemcpyHostToDevice));
+  CUDA_CHECK(cudaMemcpy(d_y_all.get(), h_y.data(), n_total * sizeof(float),
+                        cudaMemcpyHostToDevice));
+
+  Mlp mlp(max_batch);
+  mlp.InitRandom(args.seed);
+
+  TrainLoop(args, h_x, h_y, n_total, &mlp, d_x_batch.get(), d_y_batch.get(),
+            d_y_hat.get());
+
+  float train_mse = ComputeDatasetMse(&mlp, d_x_all.get(), d_y_all.get(),
+                                      n_total, max_batch, d_y_hat.get());
+  std::printf("train MSE: %.6f (по %d примерам)\n", train_mse, n_total);
+
+  if (!mlp.SaveCheckpoint(args.output.c_str())) {
+    std::fprintf(stderr, "Не удалось записать чекпоинт в %s\n",
+                 args.output.c_str());
+    return 1;
+  }
+  return 0;
+}
+
+int RunEval(const Args& args) {
+  std::vector<float> h_x;
+  if (!ReadSingles(args.input, &h_x)) {
+    std::fprintf(
+        stderr,
+        "Не удалось прочитать входные данные из %s (ожидался один x на "
+        "строку)\n",
+        args.input.c_str());
+    return 2;
+  }
+
+  std::string ckpt_path = DirName(args.input) + "/" + kCheckpointName;
+  int n_total = static_cast<int>(h_x.size());
+  int max_batch = n_total <= kEvalChunkSize ? n_total : kEvalChunkSize;
+  Mlp mlp(max_batch);
+
+  if (!mlp.LoadCheckpoint(ckpt_path.c_str())) {
+    std::fprintf(stderr,
+                 "Отсутствующий или пустой чекпоинт: %s (искали рядом с "
+                 "--input)\n",
+                 ckpt_path.c_str());
+    return 2;
+  }
+
+  DeviceArray d_x(max_batch);
+  DeviceArray d_y_hat(max_batch);
+  std::vector<float> h_y_hat(n_total);
+  for (int start = 0; start < n_total; start += max_batch) {
+    int n_rows = max_batch;
+    if (start + n_rows > n_total) {
+      n_rows = n_total - start;
+    }
+    CUDA_CHECK(cudaMemcpy(d_x.get(), h_x.data() + start, n_rows * sizeof(float),
+                          cudaMemcpyHostToDevice));
+    mlp.Forward(d_x.get(), n_rows, d_y_hat.get());
+    CUDA_CHECK(cudaMemcpy(h_y_hat.data() + start, d_y_hat.get(),
+                          n_rows * sizeof(float), cudaMemcpyDeviceToHost));
+  }
+
+  if (!WritePredictions(args.output, h_y_hat)) {
+    std::fprintf(stderr, "Не удалось записать предсказания в %s\n",
+                 args.output.c_str());
+    return 1;
+  }
+  return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  Args args;
+  if (!ParseArgs(argc, argv, &args)) {
+    return 2;
+  }
+  if (args.help) {
+    PrintHelp();
+    return 0;
+  }
+  if (args.input.empty() || args.output.empty()) {
+    std::fprintf(stderr, "Нужны оба аргумента: --input и --output\n");
+    return 2;
+  }
+  if (args.mode != "train" && args.mode != "eval") {
+    std::fprintf(stderr, "--mode должен быть train или eval\n");
+    return 2;
+  }
+
+  if (args.mode == "train") {
+    return RunTrain(args);
+  }
+  return RunEval(args);
+}
