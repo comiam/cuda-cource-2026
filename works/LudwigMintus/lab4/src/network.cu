@@ -7,6 +7,7 @@
 
 #include "device.h"
 #include "network.h"
+#include "training_graph.h"
 
 #ifndef LAB4_RESIDENT
 #define LAB4_RESIDENT 1
@@ -141,6 +142,9 @@ class Network {
         weights_(Device<float>(parameter_count)),
         grad_(Device<float>(parameter_count)),
         reduce_(batch) {
+#if TRAINING_GRAPHS
+    Dnn(cudnnSetStream(handle_.get(), cudaStreamPerThread));
+#endif
     Upload(weights_.get(), initial.data(), initial.size());
     Dnn(cudnnSetActivationDescriptor(tanh_.get(), CUDNN_ACTIVATION_TANH,
                                      CUDNN_PROPAGATE_NAN, 0));
@@ -182,6 +186,23 @@ class Network {
   void Sgd(float lr) {
     Update<<<1, parameter_count>>>(weights_.get(), grad_.get(), lr);
     Cuda(cudaGetLastError());
+  }
+
+  void TrainEpoch(const std::vector<Point>& points, Point* input, int batch,
+                  float* squares, float lr) {
+    const int count = static_cast<int>(points.size());
+    int step = 0;
+    for (int offset = 0; offset < count; ++step) {
+      const int n = std::min(batch, count - offset);
+      if (!LAB4_RESIDENT) {
+        Upload(input, points.data() + offset, n);
+      }
+      const Point* x = input + (LAB4_RESIDENT ? offset : 0);
+      Forward(x, n);
+      Backward(x, n, squares + step);
+      Sgd(lr);
+      offset += n;
+    }
   }
 
   void ReadPredictions(float* out, int n) const { Download(out, y_.get(), n); }
@@ -238,6 +259,8 @@ Weights Train(std::vector<Point> points, Settings settings) {
   auto squares = Device<float>(batches);
   std::vector<float> loss(batches);
   std::mt19937 rng(random_seed);
+  // Ядро SGD получает lr по значению. У каждой фазы свой граф.
+  TrainingGraph graphs[2];
   using Clock = std::chrono::steady_clock;
   Cuda(cudaStreamSynchronize(nullptr));
   const auto start = Clock::now();
@@ -246,19 +269,11 @@ Weights Train(std::vector<Point> points, Settings settings) {
     if (LAB4_RESIDENT) {
       Upload(input.get(), points.data(), count);
     }
-    const float lr =
-        epoch < settings.epochs - settings.epochs / 4 ? 0.08f : 0.04f;
-    for (int step = 0; step < batches; ++step) {
-      const int offset = step * batch;
-      const int n = std::min(batch, count - offset);
-      if (!LAB4_RESIDENT) {
-        Upload(input.get(), points.data() + offset, n);
-      }
-      const Point* x = input.get() + (LAB4_RESIDENT ? offset : 0);
-      model.Forward(x, n);
-      model.Backward(x, n, squares.get() + step);
-      model.Sgd(lr);
-    }
+    const bool late = epoch >= settings.epochs - settings.epochs / 4;
+    graphs[late].Run(epoch, [&] {
+      model.TrainEpoch(points, input.get(), batch, squares.get(),
+                       late ? 0.04f : 0.08f);
+    });
     if (epoch == 0 || (epoch + 1) % 100 == 0 || epoch + 1 == settings.epochs) {
       Download(loss.data(), squares.get(), batches);
       const double mse = std::accumulate(loss.begin(), loss.end(), 0.0) / count;
@@ -270,6 +285,10 @@ Weights Train(std::vector<Point> points, Settings settings) {
       << " training_ms="
       << std::chrono::duration<double, std::milli>(Clock::now() - start).count()
       << '\n';
+#if TRAINING_GRAPHS
+  std::cout << "graph_launches=" << graphs[0].Launches() + graphs[1].Launches()
+            << '\n';
+#endif
   return model.ReadWeights();
 }
 

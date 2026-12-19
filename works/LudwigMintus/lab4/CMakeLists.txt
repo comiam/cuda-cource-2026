@@ -14,6 +14,10 @@ if(NOT CUDNN_INCLUDE_DIR OR NOT CUDNN_LIBRARY)
 endif()
 
 option(LAB4_RESIDENT "Upload a shuffled epoch at once" ON)
+option(LAB4_GRAPHS "Replay each resident training epoch as a CUDA graph" OFF)
+if(LAB4_GRAPHS AND NOT LAB4_RESIDENT)
+  message(FATAL_ERROR "LAB4_GRAPHS requires LAB4_RESIDENT=ON to keep the epoch on the GPU")
+endif()
 add_library(network STATIC src/network.cu)
 target_include_directories(
   network
@@ -23,6 +27,10 @@ target_link_libraries(network PUBLIC CUDA::cudart ${CUDNN_LIBRARY})
 target_compile_features(network PRIVATE cuda_std_17)
 target_compile_definitions(network PRIVATE LAB4_RESIDENT=$<BOOL:${LAB4_RESIDENT}>)
 target_compile_options(network PRIVATE -lineinfo)
+if(LAB4_GRAPHS)
+  target_compile_definitions(network PRIVATE TRAINING_GRAPHS=1)
+  target_compile_options(network PRIVATE --default-stream=per-thread)
+endif()
 
 add_executable(submission src/main.cpp)
 target_compile_features(submission PRIVATE cxx_std_17)

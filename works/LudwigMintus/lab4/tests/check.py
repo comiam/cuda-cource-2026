@@ -68,7 +68,7 @@ def invoke(binary, input_path, output_path, *args):
     )
 
 
-def smoke(binary):
+def smoke(binary, graph_binary):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         x = np.linspace(-np.pi, np.pi, 37, dtype=np.float32)
@@ -83,6 +83,30 @@ def smoke(binary):
         mse = np.mean((predictions - labels) ** 2)
         assert mse <= 0.2 * labels.var(), mse
         print(f"Small dataset, supplied labels: MSE={mse:.6g}")
+        if graph_binary:
+            # Две фазы SGD и последний батч из пяти точек.
+            run = subprocess.run(
+                [
+                    graph_binary,
+                    "--mode",
+                    "train",
+                    "--batch",
+                    "16",
+                    "--input",
+                    root / "train.txt",
+                    "--output",
+                    root / "model.ckpt",
+                ],
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE,
+            )
+            assert "graph_launches=799" in run.stdout.splitlines(), run.stdout
+            invoke(graph_binary, root / "eval.txt", root / "graph.txt")
+            np.testing.assert_allclose(
+                np.loadtxt(root / "graph.txt"), predictions, rtol=3e-5, atol=3e-6
+            )
+            print("CUDA Graphs: 799 epoch launches, predictions match the direct run")
 
 
 def make_data(root):
@@ -119,6 +143,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=LAB / "build/submission")
     parser.add_argument("--probe", type=Path, default=LAB / "build/probe")
+    parser.add_argument("--graph-binary", type=Path, help="compare with a LAB4_GRAPHS=ON build")
     parser.add_argument("--make-data", type=Path)
     parser.add_argument("--metrics", type=Path)
     args = parser.parse_args()
@@ -129,7 +154,7 @@ def main():
     else:
         check_gradients(args.probe.resolve())
         check_reduce(args.probe.resolve())
-        smoke(args.binary.resolve())
+        smoke(args.binary.resolve(), args.graph_binary)
 
 
 if __name__ == "__main__":
