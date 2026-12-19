@@ -26,6 +26,10 @@ using Clock = std::chrono::steady_clock;
 constexpr int block_width = LAB3_X;
 constexpr int block_height = LAB3_Y;
 constexpr int repeat_count = 10;
+constexpr int warp_size = 32;
+constexpr int warps_per_block = block_width * block_height / warp_size;
+constexpr int row_tile_width = 4 * (warp_size - 2);
+constexpr int row_tile_height = 2 * warps_per_block;
 static_assert((block_width == 16 || block_width == 32) &&
               (block_height == 8 || block_height == 16));
 
@@ -153,6 +157,48 @@ __device__ void LoadRow(const Byte* row, int x, int width, Byte* window) {
   window[5] = x + 4 < width ? row[x + 4] : 0;
 }
 
+__global__ void RowTile(const Byte* input, Byte* output, Layout image) {
+  __shared__ uchar4 tile[row_tile_height + 2][warp_size];
+  const int tid = threadIdx.y * block_width + threadIdx.x;
+  const int lane = tid % warp_size;
+  const int warp = tid / warp_size;
+  const int first_x = (blockIdx.x % image.columns) * row_tile_width;
+  const int first_y = (blockIdx.x / image.columns) * row_tile_height;
+  const int x = first_x + 4 * (lane - 1);
+
+  // Весь варп читает одну строку. Крайние слова дают левый и правый halo.
+  for (int r = warp; r < row_tile_height + 2; r += warps_per_block) {
+    const int y = first_y + r - 1;
+    tile[r][lane] =
+        x >= 0 && x < image.width && y >= 0 && y < image.height
+            ? *reinterpret_cast<const uchar4*>(
+                  input + static_cast<std::size_t>(y) * image.pitch + x)
+            : make_uchar4(0, 0, 0, 0);
+  }
+  __syncthreads();
+
+  // Для двух соседних строк результата хватает одного окна 6 на 4.
+  const int y = first_y + 2 * warp;
+  if (lane > 0 && lane < warp_size - 1 && x < image.width && y < image.height) {
+    Byte window[24];
+#pragma unroll
+    for (int r = 0; r < 4; ++r) {
+      const auto* row = reinterpret_cast<const Byte*>(&tile[2 * warp + r]);
+      LoadRow(row, 4 * lane, 4 * warp_size, window + 6 * r);
+    }
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+      if (y + i < image.height) {
+        const auto offset = static_cast<std::size_t>(y + i) * image.pitch + x;
+        *reinterpret_cast<uchar4*>(output + offset) =
+            y + i > 0 && y + i < image.height - 1
+                ? SobelFour(window + 7 + 6 * i, 6, x, image.width)
+                : make_uchar4(0, 0, 0, 0);
+      }
+    }
+  }
+}
+
 __global__ void WindowSobel(const Byte* input, Byte* output, Layout image) {
   const int x = 4 * ((blockIdx.x % image.columns) * block_width + threadIdx.x);
   const int y = (blockIdx.x / image.columns) * block_height + threadIdx.y;
@@ -178,13 +224,17 @@ void Check(cudaError_t status) {
 }
 
 void Launch(const Byte* input, Byte* output, Layout image, Mode mode) {
-  const int tile_width =
-      mode == Mode::kGlobal || (mode == Mode::kShared && LAB3_BASE)
-          ? block_width
-          : block_width * 4;
+  int tile_width = block_width;
+  int tile_height = block_height;
+  if (mode == Mode::kShared && !LAB3_BASE) {
+    tile_width = row_tile_width;
+    tile_height = row_tile_height;
+  } else if (mode == Mode::kWindow || mode == Mode::kLinear) {
+    tile_width = block_width * 4;
+  }
   image.columns = (image.width - 1) / tile_width + 1;
   const std::size_t blocks = static_cast<std::size_t>(image.columns) *
-                             ((image.height - 1) / block_height + 1);
+                             ((image.height - 1) / tile_height + 1);
   if (blocks > std::numeric_limits<int>::max()) {
     throw std::runtime_error("Image needs too many blocks");
   }
@@ -193,10 +243,12 @@ void Launch(const Byte* input, Byte* output, Layout image, Mode mode) {
     GlobalSobel<<<blocks, threads>>>(input, output, image);
   } else if (mode == Mode::kWindow) {
     WindowSobel<<<blocks, threads>>>(input, output, image);
+  } else if (mode == Mode::kLinear) {
+    VectorTile<<<blocks, threads>>>(input, output, image);
   } else if (LAB3_BASE) {
     ScalarTile<<<blocks, threads>>>(input, output, image);
   } else {
-    VectorTile<<<blocks, threads>>>(input, output, image);
+    RowTile<<<blocks, threads>>>(input, output, image);
   }
   Check(cudaGetLastError());
 }

@@ -13,8 +13,24 @@ namespace {
 struct Options {
   std::string input;
   std::string output;
-  std::string mode = "global";
+  Mode mode = Mode::kGlobal;
 };
+
+Mode ParseMode(const std::string& value) {
+  if (value == "global") {
+    return Mode::kGlobal;
+  }
+  if (value == "shared") {
+    return Mode::kShared;
+  }
+  if (value == "shared-linear") {
+    return Mode::kLinear;
+  }
+  if (value == "window") {
+    return Mode::kWindow;
+  }
+  throw std::invalid_argument("Unknown mode: " + value);
+}
 
 bool ReadOptions(int argc, char** argv, Options& options) {
   for (int i = 1; i + 1 < argc; i += 2) {
@@ -24,14 +40,12 @@ bool ReadOptions(int argc, char** argv, Options& options) {
     } else if (flag == "--output") {
       options.output = argv[i + 1];
     } else if (flag == "--mode") {
-      options.mode = argv[i + 1];
+      options.mode = ParseMode(argv[i + 1]);
     } else {
       return false;
     }
   }
-  return argc % 2 == 1 && !options.input.empty() && !options.output.empty() &&
-         (options.mode == "global" || options.mode == "shared" ||
-          options.mode == "window");
+  return argc % 2 == 1 && !options.input.empty() && !options.output.empty();
 }
 
 Image ReadPng(const std::string& path) {
@@ -88,23 +102,20 @@ void WritePng(const std::string& path, const Image& image) {
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "--help") {
     std::cout << "Usage: submission --input IMAGE.png --output EDGES.png "
-                 "[--mode global|shared|window]\n"
+                 "[--mode global|shared|shared-linear|window]\n"
               << "Input: 8-bit RGB or grayscale PNG without transparency.\n"
               << "Output: 8-bit grayscale PNG of the same size. "
                  "Default mode: global.\n";
     return 0;
   }
-  Options options;
-  if (!ReadOptions(argc, argv, options)) {
-    std::cerr << "Invalid arguments. See --help.\n";
-    return 2;
-  }
   try {
+    Options options;
+    if (!ReadOptions(argc, argv, options)) {
+      std::cerr << "Invalid arguments. See --help.\n";
+      return 2;
+    }
     const Image image = ReadPng(options.input);
-    const Mode mode = options.mode == "shared"   ? Mode::kShared
-                      : options.mode == "window" ? Mode::kWindow
-                                                 : Mode::kGlobal;
-    WritePng(options.output, RunSobel(image, mode));
+    WritePng(options.output, RunSobel(image, options.mode));
   } catch (const std::invalid_argument& error) {
     std::cerr << error.what() << '\n';
     return 2;

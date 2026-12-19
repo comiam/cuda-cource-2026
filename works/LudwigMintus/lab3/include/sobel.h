@@ -3,7 +3,7 @@
 
 #include <vector>
 
-enum class Mode { kGlobal, kShared, kWindow };
+enum class Mode { kGlobal, kShared, kLinear, kWindow };
 
 struct Image {
   int width;

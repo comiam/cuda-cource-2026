@@ -9,7 +9,7 @@ from PIL import Image
 from scipy.ndimage import correlate
 
 LAB = Path(__file__).resolve().parents[1]
-MODES = ("global", "shared", "window")
+MODES = ("global", "shared", "shared-linear", "window")
 GX = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]])
 GY = GX.T
 
@@ -67,6 +67,8 @@ def main():
                     times = check_image(binary, path, output)
                     fastest = min(times, key=times.get)
                     print(f"{path.stem}: {times}, fastest={fastest}")
+                    if times["shared"] > 0:
+                        print(f"global / shared = {times['global'] / times['shared']:.3f}x")
             return
 
         rng = np.random.default_rng(42)
@@ -78,6 +80,9 @@ def main():
             "two-columns": rng.integers(0, 256, (21, 2), dtype=np.uint8),
             "one-row": rng.integers(0, 256, (1, 73), dtype=np.uint8),
             "partial-rgb": rng.integers(0, 256, (19, 131, 3), dtype=np.uint8),
+            # Низкий контраст сохраняет разницу градиентов на границах тайлов.
+            "exact-tile": rng.integers(0, 32, (16, 120), dtype=np.uint8),
+            "tile-seams": rng.integers(0, 32, (35, 243), dtype=np.uint8),
         }
         for name, pixels in cases.items():
             path = work / f"{name}.png"
