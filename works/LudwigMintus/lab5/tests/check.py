@@ -182,10 +182,42 @@ def smoke(binary, work, rng):
     print(f"Synthetic holdout: {len(expected)} errors, constant baseline {base}")
 
 
+def check_graphs(binary, graph_binary, work, rng):
+    # Два полных батча и один неполный. За шесть эпох сменятся все три lr.
+    src = work / "graph-input.bin"
+    synthetic(rng, 37).tofile(src)
+    weights = work / "model.ckpt"
+    args = [
+        "--mode",
+        "train",
+        "--batch",
+        "16",
+        "--epochs",
+        "6",
+        "--input",
+        src,
+        "--output",
+        weights,
+    ]
+    subprocess.run([binary, *args], check=True)
+    direct = weights.read_bytes()
+    run = subprocess.run([graph_binary, *args], check=True, text=True, stdout=subprocess.PIPE)
+    assert "graph_launches=15" in run.stdout.splitlines(), run.stdout
+    # Пропускаем заголовок (8 байт) и контрольную сумму (4 байта).
+    np.testing.assert_allclose(
+        np.frombuffer(weights.read_bytes()[8:-4], dtype="<f4"),
+        np.frombuffer(direct[8:-4], dtype="<f4"),
+        rtol=3e-4,
+        atol=3e-5,
+    )
+    print("CUDA Graphs: 15 batch launches, Adam weights match the direct run")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, default=LAB / "build/submission")
     parser.add_argument("--probe", type=Path, default=LAB / "build/probe")
+    parser.add_argument("--graph-binary", type=Path, help="compare with a LAB5_GRAPHS=ON build")
     parser.add_argument("--train", action="store_true", help="also train on a synthetic smoke test")
     args = parser.parse_args()
     torch.set_num_threads(1)
@@ -199,6 +231,8 @@ def main():
         check_model(verifier, work, rng)
         if args.train:
             smoke(args.binary.resolve(), work, rng)
+        if args.graph_binary:
+            check_graphs(args.binary.resolve(), args.graph_binary.resolve(), work, rng)
 
 
 if __name__ == "__main__":

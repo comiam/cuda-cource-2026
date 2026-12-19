@@ -10,6 +10,7 @@
 
 #include "layer.h"
 #include "ops.h"
+#include "training_graph.h"
 
 namespace {
 
@@ -53,6 +54,9 @@ class Model {
         second_(Device<float>(training ? ParameterCount() : 1)),
         g0_(Device<float>(training ? capacity * max_activation_size : 1)),
         g1_(Device<float>(training ? capacity * max_activation_size : 1)) {
+#if TRAINING_GRAPHS
+    Dnn(cudnnSetStream(handle_.get(), cudaStreamPerThread));
+#endif
     int offset = 0;
     for (std::size_t i = 0; i < layer_specs.size(); ++i) {
       layers_[i] = std::make_unique<Layer>(layer_specs[i], capacity, training);
@@ -68,9 +72,13 @@ class Model {
     ResetStats();
   }
 
-  void Forward(const Batch& batch, const int* labels, int* predictions, int n) {
+  void Prepare(const Batch& batch, int n) {
     SetBatch(n);
     Upload(raw_.get(), batch.pixels.data(), n * image_elements);
+  }
+
+  void Forward(const int* labels, int* predictions) {
+    const int n = batch_;
     Normalize(raw_.get(), input_.get(), n * image_elements);
     const float* current = input_.get();
     for (std::size_t i = 0; i < layers_.size(); ++i) {
@@ -221,6 +229,8 @@ std::vector<float> Train(const std::vector<Record>& data, Settings settings) {
   std::vector<int> order(count);
   std::iota(order.begin(), order.end(), 0);
   std::mt19937 rng(random_seed);
+  // Полный и последний неполный батчи используют разные размеры тензоров.
+  TrainingGraph graphs[2];
   using Clock = std::chrono::steady_clock;
   Cuda(cudaStreamSynchronize(nullptr));
   const auto start = Clock::now();
@@ -234,8 +244,12 @@ std::vector<float> Train(const std::vector<Record>& data, Settings settings) {
       const int n = std::min(batch_size, count - offset);
       batch.Gather(data, order.data(), offset, n);
       Upload(labels.get(), batch.labels.data(), n);
-      model.Forward(batch, labels.get(), predictions.get(), n);
-      model.Backward();
+      model.Prepare(batch, n);
+      graphs[n != batch_size].Run(epoch, [&] {
+        model.Forward(labels.get(), predictions.get());
+        model.Backward();
+      });
+      // CPU пересчитывает поправки Adam после каждого батча.
       model.Update(lr);
       offset += n;
     }
@@ -247,6 +261,10 @@ std::vector<float> Train(const std::vector<Record>& data, Settings settings) {
       << "training_ms="
       << std::chrono::duration<double, std::milli>(Clock::now() - start).count()
       << '\n';
+#if TRAINING_GRAPHS
+  std::cout << "graph_launches=" << graphs[0].Launches() + graphs[1].Launches()
+            << '\n';
+#endif
   return model.Weights();
 }
 
@@ -262,7 +280,8 @@ Evaluation Evaluate(const std::vector<Record>& data,
     const int n = std::min(batch_size, count - offset);
     batch.Gather(data, nullptr, offset, n);
     Upload(labels.get() + offset, batch.labels.data(), n);
-    model.Forward(batch, labels.get() + offset, predictions.get() + offset, n);
+    model.Prepare(batch, n);
+    model.Forward(labels.get() + offset, predictions.get() + offset);
     offset += n;
   }
   auto mask = Device<int>(count);
@@ -283,7 +302,8 @@ StepResult InspectStep(const std::vector<Record>& data,
   auto labels = Device<int>(n);
   auto prediction = Device<int>(n);
   Upload(labels.get(), batch.labels.data(), n);
-  model.Forward(batch, labels.get(), prediction.get(), n);
+  model.Prepare(batch, n);
+  model.Forward(labels.get(), prediction.get());
   model.Backward();
   return {model.Logits(), model.Normalized(), model.Gradient(),
           model.Stats()[0] / n};
