@@ -15,7 +15,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 using Times = std::array<double, 4>;
-constexpr int kRepeats = 21;
+constexpr int repeats = 21;
 
 struct Size {
   int width;
@@ -27,7 +27,7 @@ struct Variant {
   Filter filter;
 };
 
-constexpr std::array<Variant, 4> kVariants{{
+constexpr std::array<Variant, 4> variants{{
     {"global", Filter::kGlobal},
     {"global-sliding", Filter::kGlobalSliding},
     {"shared-linear", Filter::kSharedLinear},
@@ -102,19 +102,19 @@ void PrintMeasurement(Buffers& buffers, Size size, Variant variant,
   for (int i = 0; i < 5; ++i) {
     MeasureCycle(buffers, size, variant.filter, block, begin, end);
   }
-  std::array<Times, kRepeats> samples;
+  std::array<Times, repeats> samples;
   for (auto& sample : samples) {
     sample = MeasureCycle(buffers, size, variant.filter, block, begin, end);
   }
   std::cout << "| " << size.width << 'x' << size.height << " | " << variant.name
             << " | " << block.x << 'x' << block.y << " |";
   for (std::size_t stage = 0; stage < samples.front().size(); ++stage) {
-    std::array<double, kRepeats> values;
-    for (int i = 0; i < kRepeats; ++i) {
+    std::array<double, repeats> values;
+    for (int i = 0; i < repeats; ++i) {
       values[i] = samples[i][stage];
     }
     std::sort(values.begin(), values.end());
-    std::cout << ' ' << values[kRepeats / 2] << " |";
+    std::cout << ' ' << values[repeats / 2] << " |";
   }
   std::cout << '\n';
 }
@@ -146,7 +146,7 @@ void BenchSize(Size size) {
   const auto reference = Reference(buffers, size);
 
   for (dim3 block : {dim3(8, 8), dim3(16, 16), dim3(32, 8)}) {
-    for (Variant variant : kVariants) {
+    for (Variant variant : variants) {
       CheckVariant(buffers, size, variant.filter, block, reference);
       PrintMeasurement(buffers, size, variant, block);
     }
@@ -154,7 +154,7 @@ void BenchSize(Size size) {
 }
 
 bool Profile(std::string_view name) {
-  for (Variant variant : kVariants) {
+  for (Variant variant : variants) {
     if (name == variant.name) {
       const Size size{3840, 2160};
       Buffers buffers(size);

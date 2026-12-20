@@ -7,7 +7,7 @@
 
 namespace {
 
-constexpr char kUsage[] =
+constexpr char usage[] =
     "Usage: submission --input <8-bit RGB or grayscale PNG without "
     "transparency>"
     " --output <8-bit grayscale PNG> [--mode global|shared]\n"
@@ -53,12 +53,12 @@ void FilterImage(Image& image, Filter filter) {
 
 int main(int argc, char** argv) {
   if (argc == 2 && std::string_view(argv[1]) == "--help") {
-    std::cout << kUsage;
+    std::cout << usage;
     return 0;
   }
   Options options;
   if (!ParseOptions(argc, argv, options)) {
-    std::cerr << kUsage;
+    std::cerr << usage;
     return 2;
   }
 
