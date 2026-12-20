@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "device.h"
+#include "network.h"
 #include "ops.h"
 
 namespace {
