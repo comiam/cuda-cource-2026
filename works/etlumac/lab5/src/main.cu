@@ -81,7 +81,8 @@ void PrintHelp() {
       "Лабораторная 5: AlexNet-style CNN на CIFAR-100\n\n"
       "Использование:\n"
       "  submission --mode train --input <train.bin> --output <model.ckpt>\n"
-      "  submission [--mode eval] --input <test.bin> --output <predictions.txt>\n"
+      "  submission [--mode eval] --input <test.bin> --output "
+      "<predictions.txt>\n"
       "  submission --help\n\n"
       "Аргументы:\n"
       "  --mode    train или eval (по умолчанию eval)\n"
@@ -355,6 +356,15 @@ bool WriteErrorsFile(const std::vector<int>& all_predictions,
 }
 
 int RunEval(const Args& args) {
+  std::string ckpt_path = DirName(args.input) + "/" + kCheckpointName;
+  // Конфликт с весами — ошибка выполнения (1), проверяем до чтения входа
+  // и до открытия --output на запись.
+  if (SamePath(args.output, ckpt_path)) {
+    std::fprintf(stderr, "--output не должен совпадать с чекпоинтом (%s)\n",
+                 ckpt_path.c_str());
+    return 1;
+  }
+
   Cifar100Data data;
   if (!LoadCifar100(args.input, &data)) {
     std::fprintf(stderr, "Не удалось прочитать CIFAR-100 из %s\n",
@@ -362,16 +372,10 @@ int RunEval(const Args& args) {
     return 2;
   }
 
-  std::string ckpt_path = DirName(args.input) + "/" + kCheckpointName;
   if (!PathExists(ckpt_path)) {
     std::fprintf(stderr, "Чекпоинт не найден рядом с --input: %s\n",
                  ckpt_path.c_str());
     return 2;
-  }
-  if (SamePath(args.output, ckpt_path)) {
-    std::fprintf(stderr, "--output не должен совпадать с чекпоинтом (%s)\n",
-                 ckpt_path.c_str());
-    return 1;
   }
 
   // --output в eval — путь к самому файлу предсказаний (как в примерах CLI
@@ -421,7 +425,8 @@ int main(int argc, char** argv) {
   // --help обрабатываем первым и независимо от остальных аргументов:
   // "submission --help" должен вернуть 0, даже если рядом стоит что-то лишнее.
   for (int i = 1; i < argc; ++i) {
-    if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
+    if (std::strcmp(argv[i], "--help") == 0 ||
+        std::strcmp(argv[i], "-h") == 0) {
       PrintHelp();
       return 0;
     }

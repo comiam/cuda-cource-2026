@@ -48,9 +48,10 @@ bool LoadCifar100(const std::string& path, Cifar100Data* data) {
 
   data->num_records = static_cast<int>(size / cifar_record_bytes);
   for (int i = 0; i < data->num_records; ++i) {
-    unsigned char fine_label =
-        data->raw[static_cast<std::size_t>(i) * cifar_record_bytes + 1];
-    if (fine_label >= num_classes) {
+    const unsigned char* record =
+        data->raw.data() + static_cast<std::size_t>(i) * cifar_record_bytes;
+    // record[0] — coarse-метка (0-19), record[1] — fine-метка (0-99).
+    if (record[0] >= 20 || record[1] >= num_classes) {
       return false;
     }
   }
