@@ -74,15 +74,15 @@ struct Args {
   std::string mode = "eval";
   std::string input;
   std::string output;
-  bool help = false;
 };
 
 void PrintHelp() {
   std::printf(
       "Лабораторная 5: AlexNet-style CNN на CIFAR-100\n\n"
       "Использование:\n"
-      "  lab5 --mode train --input <train.bin> --output <out_dir> [--help]\n"
-      "  lab5 --mode eval  --input <test.bin>  --output <out_dir> [--help]\n\n"
+      "  submission --mode train --input <train.bin> --output <model.ckpt>\n"
+      "  submission [--mode eval] --input <test.bin> --output <predictions.txt>\n"
+      "  submission --help\n\n"
       "Аргументы:\n"
       "  --mode    train или eval (по умолчанию eval)\n"
       "  --input   путь к бинарному файлу CIFAR-100\n"
@@ -100,10 +100,6 @@ void PrintHelp() {
 bool ParseArgs(int argc, char** argv, Args* args) {
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
-    if (arg == "--help" || arg == "-h") {
-      args->help = true;
-      return true;
-    }
     auto NextValue = [&](const char* flag) -> const char* {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "Флагу %s не хватает значения\n", flag);
@@ -403,10 +399,17 @@ int RunEval(const Args& args) {
   std::printf("Loss (среднее по всем %d примерам): %.4f\n", data.num_records,
               mean_loss);
 
+  // errors.txt — диагностика сверх контракта: её сбой (или совпадение пути
+  // со входом/чекпоинтом) не должен ронять основной результат eval.
   std::string errors_path = DirName(args.output) + "/errors.txt";
+  if (SamePath(errors_path, args.input) || SamePath(errors_path, ckpt_path) ||
+      SamePath(errors_path, args.output)) {
+    return 0;
+  }
   int num_errors = 0;
   if (!WriteErrorsFile(all_predictions, all_labels, errors_path, &num_errors)) {
-    return 1;  // не входные данные, а невозможность записать результат
+    std::fprintf(stderr, "Предупреждение: errors.txt не записан\n");
+    return 0;
   }
   std::printf("Ошибок: %d, записаны в %s\n", num_errors, errors_path.c_str());
   return 0;
@@ -415,13 +418,18 @@ int RunEval(const Args& args) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  // --help обрабатываем первым и независимо от остальных аргументов:
+  // "submission --help" должен вернуть 0, даже если рядом стоит что-то лишнее.
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
+      PrintHelp();
+      return 0;
+    }
+  }
+
   Args args;
   if (!ParseArgs(argc, argv, &args)) {
     return 2;
-  }
-  if (args.help) {
-    PrintHelp();
-    return 0;
   }
   if (args.mode != "train" && args.mode != "eval") {
     std::fprintf(stderr, "--mode должен быть train или eval, получено: %s\n",
@@ -430,6 +438,12 @@ int main(int argc, char** argv) {
   }
   if (args.input.empty() || args.output.empty()) {
     std::fprintf(stderr, "--input и --output обязательны\n");
+    return 2;
+  }
+
+  // Несуществующий вход — ошибка входных данных (2), а не конфликт путей.
+  if (!PathExists(args.input)) {
+    std::fprintf(stderr, "Входной файл не найден: %s\n", args.input.c_str());
     return 2;
   }
 
