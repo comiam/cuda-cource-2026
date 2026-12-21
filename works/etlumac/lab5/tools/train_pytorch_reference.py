@@ -26,6 +26,7 @@ CUDA-реализацией.
 Запуск (нужен тот же train/val/test, что и у нашей реализации):
   python3 tools/train_pytorch_reference.py data/train.bin data/val.bin data/test.bin
 """
+
 import sys
 import time
 
@@ -59,13 +60,18 @@ class Cifar100Bin(Dataset):
     3074 байта — coarse-метка, fine-метка, затем 1024xR, 1024xG, 1024xB."""
 
     def __init__(self, path):
-        with open(path, 'rb') as f:
+        with open(path, "rb") as f:
             raw = f.read()
         assert len(raw) % RECORD_BYTES == 0, f"{path}: длина не кратна {RECORD_BYTES}"
         n = len(raw) // RECORD_BYTES
         buf = np.frombuffer(raw, dtype=np.uint8).reshape(n, RECORD_BYTES)
         self.fine_labels = buf[:, 1].astype(np.int64).copy()
-        pixels = buf[:, 2:].reshape(n, IMAGE_CHANNELS, IMAGE_SIZE, IMAGE_SIZE).astype(np.float32) / 255.0
+        pixels = (
+                buf[:, 2:]
+                .reshape(n, IMAGE_CHANNELS, IMAGE_SIZE, IMAGE_SIZE)
+                .astype(np.float32)
+                / 255.0
+        )
         mean = CHANNEL_MEAN.reshape(1, 3, 1, 1)
         std = CHANNEL_STD.reshape(1, 3, 1, 1)
         self.images = ((pixels - mean) / std).copy()
@@ -116,7 +122,7 @@ def evaluate(model, loader, device):
         for x, y in loader:
             x, y = x.to(device), y.to(device)
             logits = model(x)
-            total_loss += F.cross_entropy(logits, y, reduction='sum').item()
+            total_loss += F.cross_entropy(logits, y, reduction="sum").item()
             correct += (logits.argmax(dim=1) == y).sum().item()
             total += y.size(0)
     return total_loss / total, correct / total
@@ -128,7 +134,7 @@ def main():
         sys.exit(1)
     train_path, val_path, test_path = sys.argv[1:4]
 
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Устройство: {device}")
 
     torch.manual_seed(DEFAULT_SEED)
@@ -140,8 +146,9 @@ def main():
 
     g = torch.Generator()
     g.manual_seed(DEFAULT_SEED)
-    train_loader = DataLoader(train_ds, batch_size=BATCH_SIZE, shuffle=True,
-                              generator=g, drop_last=False)
+    train_loader = DataLoader(
+        train_ds, batch_size=BATCH_SIZE, shuffle=True, generator=g, drop_last=False
+    )
     val_loader = DataLoader(val_ds, batch_size=BATCH_SIZE, shuffle=False)
     test_loader = DataLoader(test_ds, batch_size=BATCH_SIZE, shuffle=False)
 
@@ -157,7 +164,7 @@ def main():
         if epoch > 0 and epoch % LR_DECAY_EVERY == 0:
             lr /= LR_DECAY_FACTOR
             for group in optimizer.param_groups:
-                group['lr'] = lr
+                group["lr"] = lr
 
         model.train()
         epoch_loss, n_batches = 0.0, 0
@@ -170,7 +177,9 @@ def main():
             optimizer.step()
             epoch_loss += loss.item()
             n_batches += 1
-        print(f"Эпоха {epoch + 1}/{EPOCHS}: loss={epoch_loss / n_batches:.4f}, lr={lr:.5f}")
+        print(
+            f"Эпоха {epoch + 1}/{EPOCHS}: loss={epoch_loss / n_batches:.4f}, lr={lr:.5f}"
+        )
 
     elapsed = time.time() - start
     print(f"Время обучения (PyTorch, {device}): {elapsed:.1f} с")
@@ -184,5 +193,5 @@ def main():
     print(f"test:  loss={test_loss:.4f}  accuracy={test_acc:.4f}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

@@ -15,20 +15,20 @@ find_package(CUDAToolkit REQUIRED)
 # CUDAToolkit, переменные окружения CUDNN_PATH/CONDA_PREFIX на случай,
 # если cuDNN стоит отдельно от основного CUDA Toolkit).
 find_path(CUDNN_INCLUDE_DIR cudnn.h
-        HINTS ${CUDAToolkit_INCLUDE_DIRS} $ENV{CUDNN_PATH} $ENV{CONDA_PREFIX}
-        PATH_SUFFIXES include)
+         HINTS ${CUDAToolkit_INCLUDE_DIRS} $ENV{CUDNN_PATH} $ENV{CONDA_PREFIX}
+         PATH_SUFFIXES include)
 find_library(CUDNN_LIBRARY cudnn
-        HINTS ${CUDAToolkit_LIBRARY_DIR} $ENV{CUDNN_PATH} $ENV{CONDA_PREFIX}
-        PATH_SUFFIXES lib lib64 lib/x64)
+            HINTS ${CUDAToolkit_LIBRARY_DIR} $ENV{CUDNN_PATH} $ENV{CONDA_PREFIX}
+            PATH_SUFFIXES lib lib64 lib/x64)
 
 # pip-пакет nvidia-cudnn-cu12 кладёт только версионированный файл
 # (libcudnn.so.9, без симлинка libcudnn.so без номера) — find_library его
 # не видит, ищем такой файл сами через file(GLOB).
 if(NOT CUDNN_LIBRARY)
   file(GLOB CUDNN_LIBRARY_CANDIDATES
-          "$ENV{CUDNN_PATH}/lib/libcudnn.so*"
-          "$ENV{CUDNN_PATH}/lib64/libcudnn.so*"
-          "$ENV{CONDA_PREFIX}/lib/libcudnn.so*")
+      "$ENV{CUDNN_PATH}/lib/libcudnn.so*"
+      "$ENV{CUDNN_PATH}/lib64/libcudnn.so*"
+      "$ENV{CONDA_PREFIX}/lib/libcudnn.so*")
   if(CUDNN_LIBRARY_CANDIDATES)
     list(GET CUDNN_LIBRARY_CANDIDATES 0 CUDNN_LIBRARY)
   endif()
@@ -36,21 +36,21 @@ endif()
 
 if(NOT CUDNN_INCLUDE_DIR OR NOT CUDNN_LIBRARY)
   message(FATAL_ERROR "cuDNN не найден. Задайте переменную окружения CUDNN_PATH "
-          "с путём установки cuDNN (каталоги include/ и lib64/).")
+                      "с путём установки cuDNN (каталоги include/ и lib64/).")
 endif()
 
 add_library(lab5_core STATIC
-        src/kernels.cu
-        src/conv_block.cu
-        src/cifar100_data.cu
-        src/model.cu
+  src/kernels.cu
+  src/conv_block.cu
+  src/cifar100_data.cu
+  src/model.cu
 )
 target_include_directories(lab5_core PUBLIC include ${CUDNN_INCLUDE_DIR})
 target_link_libraries(lab5_core PUBLIC CUDA::cudart CUDA::cublas ${CUDNN_LIBRARY})
 set_target_properties(lab5_core PROPERTIES
-        CXX_STANDARD 17
-        CUDA_STANDARD 17
-        CUDA_SEPARABLE_COMPILATION ON
+  CXX_STANDARD 17
+  CUDA_STANDARD 17
+  CUDA_SEPARABLE_COMPILATION ON
 )
 
 # Цель должна называться submission (контракт курса, SUBMISSION_CONTRACT.md):
@@ -58,9 +58,9 @@ set_target_properties(lab5_core PROPERTIES
 add_executable(submission src/main.cu)
 target_link_libraries(submission PRIVATE lab5_core)
 set_target_properties(submission PROPERTIES
-        CXX_STANDARD 17
-        CUDA_STANDARD 17
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+  CXX_STANDARD 17
+  CUDA_STANDARD 17
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
 # Готовит дамп (батч/логиты/градиенты) для сверки с библиотечным (PyTorch)
@@ -69,9 +69,9 @@ set_target_properties(submission PROPERTIES
 add_executable(verify_vs_pytorch tools/verify_vs_pytorch.cu)
 target_link_libraries(verify_vs_pytorch PRIVATE lab5_core)
 set_target_properties(verify_vs_pytorch PROPERTIES
-        CXX_STANDARD 17
-        CUDA_STANDARD 17
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+  CXX_STANDARD 17
+  CUDA_STANDARD 17
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
 # Отдельный замер производительности Scan/compaction (CollectErrorIndices)
@@ -83,9 +83,9 @@ add_executable(bench_scan tools/bench_scan.cu src/kernels.cu)
 target_include_directories(bench_scan PRIVATE include ${CUDNN_INCLUDE_DIR})
 target_link_libraries(bench_scan PRIVATE CUDA::cudart)
 set_target_properties(bench_scan PROPERTIES
-        CXX_STANDARD 17
-        CUDA_STANDARD 17
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+  CXX_STANDARD 17
+  CUDA_STANDARD 17
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
 
 # Тесты собственных ядер (LayerNorm, softmax+CE, Scan) — не нужны ни cuDNN,
@@ -99,8 +99,8 @@ foreach(test_name test_layernorm test_softmax_ce test_scan)
   target_include_directories(${test_name} PRIVATE include ${CUDNN_INCLUDE_DIR})
   target_link_libraries(${test_name} PRIVATE CUDA::cudart)
   set_target_properties(${test_name} PROPERTIES
-          CXX_STANDARD 17
-          CUDA_STANDARD 17
-          RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+    CXX_STANDARD 17
+    CUDA_STANDARD 17
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
   )
 endforeach()

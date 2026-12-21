@@ -28,6 +28,7 @@
 
 Нужны: pip install torch numpy (CPU-версии достаточно — сеть и батч малы).
 """
+
 import struct
 import sys
 
@@ -68,24 +69,24 @@ def compute_offsets():
         off[name] = p
         p += count
 
-    place('conv1_w', conv_weight_count(CONV1_OUT, IMAGE_CHANNELS, CONV1_K))
-    place('conv1_b', CONV1_OUT)
-    place('conv2_w', conv_weight_count(CONV2_OUT, CONV1_OUT, CONV2_K))
-    place('conv2_b', CONV2_OUT)
-    place('conv3_w', conv_weight_count(CONV3_OUT, CONV2_OUT, CONV3_K))
-    place('conv3_b', CONV3_OUT)
-    place('conv4_w', conv_weight_count(CONV4_OUT, CONV3_OUT, CONV4_K))
-    place('conv4_b', CONV4_OUT)
-    place('conv5_w', conv_weight_count(CONV5_OUT, CONV4_OUT, CONV5_K))
-    place('conv5_b', CONV5_OUT)
-    place('linear1_w', FLATTEN_FEATURES * LINEAR1_OUT)
-    place('linear1_b', LINEAR1_OUT)
-    place('ln_gamma', LINEAR1_OUT)
-    place('ln_beta', LINEAR1_OUT)
-    place('linear2_w', LINEAR1_OUT * LINEAR2_OUT)
-    place('linear2_b', LINEAR2_OUT)
-    place('linear3_w', LINEAR2_OUT * LINEAR3_OUT)
-    place('linear3_b', LINEAR3_OUT)
+    place("conv1_w", conv_weight_count(CONV1_OUT, IMAGE_CHANNELS, CONV1_K))
+    place("conv1_b", CONV1_OUT)
+    place("conv2_w", conv_weight_count(CONV2_OUT, CONV1_OUT, CONV2_K))
+    place("conv2_b", CONV2_OUT)
+    place("conv3_w", conv_weight_count(CONV3_OUT, CONV2_OUT, CONV3_K))
+    place("conv3_b", CONV3_OUT)
+    place("conv4_w", conv_weight_count(CONV4_OUT, CONV3_OUT, CONV4_K))
+    place("conv4_b", CONV4_OUT)
+    place("conv5_w", conv_weight_count(CONV5_OUT, CONV4_OUT, CONV5_K))
+    place("conv5_b", CONV5_OUT)
+    place("linear1_w", FLATTEN_FEATURES * LINEAR1_OUT)
+    place("linear1_b", LINEAR1_OUT)
+    place("ln_gamma", LINEAR1_OUT)
+    place("ln_beta", LINEAR1_OUT)
+    place("linear2_w", LINEAR1_OUT * LINEAR2_OUT)
+    place("linear2_b", LINEAR2_OUT)
+    place("linear3_w", LINEAR2_OUT * LINEAR3_OUT)
+    place("linear3_b", LINEAR3_OUT)
     return off, p
 
 
@@ -128,13 +129,14 @@ class Lab5Net(nn.Module):
 
 
 def load_checkpoint(path):
-    with open(path, 'rb') as f:
-        num_params = struct.unpack('<i', f.read(4))[0]
+    with open(path, "rb") as f:
+        num_params = struct.unpack("<i", f.read(4))[0]
         if num_params != NUM_PARAMS:
             raise ValueError(
                 f"чекпоинт: num_params={num_params}, а в этом скрипте архитектура "
-                f"даёт {NUM_PARAMS} — common.h и этот файл разошлись, поправьте константы наверху")
-        data = np.frombuffer(f.read(num_params * 4), dtype='<f4')
+                f"даёт {NUM_PARAMS} — common.h и этот файл разошлись, поправьте константы наверху"
+            )
+        data = np.frombuffer(f.read(num_params * 4), dtype="<f4")
         if data.size != num_params:
             raise ValueError("чекпоинт короче, чем заявлено в num_params")
     return data
@@ -143,38 +145,80 @@ def load_checkpoint(path):
 def slice_param(flat, name, shape):
     start = OFFSETS[name]
     count = int(np.prod(shape))
-    return flat[start:start + count].reshape(shape).copy()
+    return flat[start : start + count].reshape(shape).copy()
 
 
 def build_model_from_checkpoint(flat):
     net = Lab5Net()
     with torch.no_grad():
-        net.conv1.weight.copy_(torch.from_numpy(
-            slice_param(flat, 'conv1_w', (CONV1_OUT, IMAGE_CHANNELS, CONV1_K, CONV1_K))))
-        net.conv1.bias.copy_(torch.from_numpy(slice_param(flat, 'conv1_b', (CONV1_OUT,))))
-        net.conv2.weight.copy_(torch.from_numpy(
-            slice_param(flat, 'conv2_w', (CONV2_OUT, CONV1_OUT, CONV2_K, CONV2_K))))
-        net.conv2.bias.copy_(torch.from_numpy(slice_param(flat, 'conv2_b', (CONV2_OUT,))))
-        net.conv3.weight.copy_(torch.from_numpy(
-            slice_param(flat, 'conv3_w', (CONV3_OUT, CONV2_OUT, CONV3_K, CONV3_K))))
-        net.conv3.bias.copy_(torch.from_numpy(slice_param(flat, 'conv3_b', (CONV3_OUT,))))
-        net.conv4.weight.copy_(torch.from_numpy(
-            slice_param(flat, 'conv4_w', (CONV4_OUT, CONV3_OUT, CONV4_K, CONV4_K))))
-        net.conv4.bias.copy_(torch.from_numpy(slice_param(flat, 'conv4_b', (CONV4_OUT,))))
-        net.conv5.weight.copy_(torch.from_numpy(
-            slice_param(flat, 'conv5_w', (CONV5_OUT, CONV4_OUT, CONV5_K, CONV5_K))))
-        net.conv5.bias.copy_(torch.from_numpy(slice_param(flat, 'conv5_b', (CONV5_OUT,))))
-        net.linear1.weight.copy_(torch.from_numpy(
-            slice_param(flat, 'linear1_w', (LINEAR1_OUT, FLATTEN_FEATURES))))
-        net.linear1.bias.copy_(torch.from_numpy(slice_param(flat, 'linear1_b', (LINEAR1_OUT,))))
-        net.ln.weight.copy_(torch.from_numpy(slice_param(flat, 'ln_gamma', (LINEAR1_OUT,))))
-        net.ln.bias.copy_(torch.from_numpy(slice_param(flat, 'ln_beta', (LINEAR1_OUT,))))
-        net.linear2.weight.copy_(torch.from_numpy(
-            slice_param(flat, 'linear2_w', (LINEAR2_OUT, LINEAR1_OUT))))
-        net.linear2.bias.copy_(torch.from_numpy(slice_param(flat, 'linear2_b', (LINEAR2_OUT,))))
-        net.linear3.weight.copy_(torch.from_numpy(
-            slice_param(flat, 'linear3_w', (LINEAR3_OUT, LINEAR2_OUT))))
-        net.linear3.bias.copy_(torch.from_numpy(slice_param(flat, 'linear3_b', (LINEAR3_OUT,))))
+        net.conv1.weight.copy_(
+            torch.from_numpy(
+                slice_param(
+                    flat, "conv1_w", (CONV1_OUT, IMAGE_CHANNELS, CONV1_K, CONV1_K)
+                )
+            )
+        )
+        net.conv1.bias.copy_(
+            torch.from_numpy(slice_param(flat, "conv1_b", (CONV1_OUT,)))
+        )
+        net.conv2.weight.copy_(
+            torch.from_numpy(
+                slice_param(flat, "conv2_w", (CONV2_OUT, CONV1_OUT, CONV2_K, CONV2_K))
+            )
+        )
+        net.conv2.bias.copy_(
+            torch.from_numpy(slice_param(flat, "conv2_b", (CONV2_OUT,)))
+        )
+        net.conv3.weight.copy_(
+            torch.from_numpy(
+                slice_param(flat, "conv3_w", (CONV3_OUT, CONV2_OUT, CONV3_K, CONV3_K))
+            )
+        )
+        net.conv3.bias.copy_(
+            torch.from_numpy(slice_param(flat, "conv3_b", (CONV3_OUT,)))
+        )
+        net.conv4.weight.copy_(
+            torch.from_numpy(
+                slice_param(flat, "conv4_w", (CONV4_OUT, CONV3_OUT, CONV4_K, CONV4_K))
+            )
+        )
+        net.conv4.bias.copy_(
+            torch.from_numpy(slice_param(flat, "conv4_b", (CONV4_OUT,)))
+        )
+        net.conv5.weight.copy_(
+            torch.from_numpy(
+                slice_param(flat, "conv5_w", (CONV5_OUT, CONV4_OUT, CONV5_K, CONV5_K))
+            )
+        )
+        net.conv5.bias.copy_(
+            torch.from_numpy(slice_param(flat, "conv5_b", (CONV5_OUT,)))
+        )
+        net.linear1.weight.copy_(
+            torch.from_numpy(
+                slice_param(flat, "linear1_w", (LINEAR1_OUT, FLATTEN_FEATURES))
+            )
+        )
+        net.linear1.bias.copy_(
+            torch.from_numpy(slice_param(flat, "linear1_b", (LINEAR1_OUT,)))
+        )
+        net.ln.weight.copy_(
+            torch.from_numpy(slice_param(flat, "ln_gamma", (LINEAR1_OUT,)))
+        )
+        net.ln.bias.copy_(
+            torch.from_numpy(slice_param(flat, "ln_beta", (LINEAR1_OUT,)))
+        )
+        net.linear2.weight.copy_(
+            torch.from_numpy(slice_param(flat, "linear2_w", (LINEAR2_OUT, LINEAR1_OUT)))
+        )
+        net.linear2.bias.copy_(
+            torch.from_numpy(slice_param(flat, "linear2_b", (LINEAR2_OUT,)))
+        )
+        net.linear3.weight.copy_(
+            torch.from_numpy(slice_param(flat, "linear3_w", (LINEAR3_OUT, LINEAR2_OUT)))
+        )
+        net.linear3.bias.copy_(
+            torch.from_numpy(slice_param(flat, "linear3_b", (LINEAR3_OUT,)))
+        )
     # Считаем в float64: наша CUDA-реализация и cuDNN работают в float32, и
     # малые расхождения там неизбежны (другой порядок суммирования и т.п.);
     # считая эталон в двойной точности, не добавляем вдобавок к ним ещё и
@@ -184,30 +228,38 @@ def build_model_from_checkpoint(flat):
 
 
 def read_batch(path):
-    with open(path, 'rb') as f:
-        n_rows = struct.unpack('<i', f.read(4))[0]
-        labels = np.frombuffer(f.read(n_rows * 4), dtype='<i4').copy()
+    with open(path, "rb") as f:
+        n_rows = struct.unpack("<i", f.read(4))[0]
+        labels = np.frombuffer(f.read(n_rows * 4), dtype="<i4").copy()
         pixels = n_rows * IMAGE_CHANNELS * IMAGE_SIZE * IMAGE_SIZE
-        images = np.frombuffer(f.read(pixels * 4), dtype='<f4').reshape(
-            n_rows, IMAGE_CHANNELS, IMAGE_SIZE, IMAGE_SIZE).copy()
+        images = (
+            np.frombuffer(f.read(pixels * 4), dtype="<f4")
+            .reshape(n_rows, IMAGE_CHANNELS, IMAGE_SIZE, IMAGE_SIZE)
+            .copy()
+        )
     return n_rows, labels, images
 
 
 def read_logits(path):
-    with open(path, 'rb') as f:
-        n_rows = struct.unpack('<i', f.read(4))[0]
-        num_classes = struct.unpack('<i', f.read(4))[0]
-        data = np.frombuffer(f.read(n_rows * num_classes * 4), dtype='<f4').reshape(
-            n_rows, num_classes).copy()
+    with open(path, "rb") as f:
+        n_rows = struct.unpack("<i", f.read(4))[0]
+        num_classes = struct.unpack("<i", f.read(4))[0]
+        data = (
+            np.frombuffer(f.read(n_rows * num_classes * 4), dtype="<f4")
+            .reshape(n_rows, num_classes)
+            .copy()
+        )
     return data
 
 
 def read_grads(path):
-    with open(path, 'rb') as f:
-        num_params = struct.unpack('<i', f.read(4))[0]
+    with open(path, "rb") as f:
+        num_params = struct.unpack("<i", f.read(4))[0]
         if num_params != NUM_PARAMS:
-            raise ValueError("grads.bin: num_params не совпадает с архитектурой в этом скрипте")
-        data = np.frombuffer(f.read(num_params * 4), dtype='<f4').copy()
+            raise ValueError(
+                "grads.bin: num_params не совпадает с архитектурой в этом скрипте"
+            )
+        data = np.frombuffer(f.read(num_params * 4), dtype="<f4").copy()
     return data
 
 
@@ -248,8 +300,10 @@ def report_segment(name, our, torch_grad):
     # направление градиента верное везде, то есть формулы backward верны;
     # 10% L2-ошибки — разумный запас для глубины в 5 conv-блоков.
     status = "OK" if l2_rel < 0.10 and cosine > 0.99 else "РАСХОЖДЕНИЕ"
-    print(f"  {name:16s} ||Δ||/||b||={l2_rel:.3e}  cos={cosine:.6f}  "
-          f"(max|Δ|={max_abs:.3e}, max relΔ={max_rel:.3e} — только справочно)  [{status}]")
+    print(
+        f"  {name:16s} ||Δ||/||b||={l2_rel:.3e}  cos={cosine:.6f}  "
+        f"(max|Δ|={max_abs:.3e}, max relΔ={max_rel:.3e} — только справочно)  [{status}]"
+    )
 
 
 def main():
@@ -271,18 +325,26 @@ def main():
     y = torch.from_numpy(labels.astype(np.int64))
 
     logits = net(x)
-    loss = F.cross_entropy(logits, y)  # reduction='mean' по умолчанию — как Model::ComputeLoss
+    loss = F.cross_entropy(
+        logits, y
+    )  # reduction='mean' по умолчанию — как Model::ComputeLoss
     loss.backward()
 
     torch_logits = logits.detach().numpy()
     torch_loss = float(loss.detach().numpy())
 
     print(f"n_rows={n_rows}")
-    print(f"loss:   наш={our_loss:.6f}  PyTorch={torch_loss:.6f}  |Δ|={abs(our_loss - torch_loss):.3e}")
+    print(
+        f"loss:   наш={our_loss:.6f}  PyTorch={torch_loss:.6f}  |Δ|={abs(our_loss - torch_loss):.3e}"
+    )
 
-    max_abs, max_rel, l2_rel, cosine = vector_stats(our_logits.reshape(-1), torch_logits.reshape(-1))
-    print(f"logits: ||Δ||/||b||={l2_rel:.3e}  cos={cosine:.6f}  "
-          f"(max|Δ|={max_abs:.3e}, max relΔ={max_rel:.3e} — только справочно)")
+    max_abs, max_rel, l2_rel, cosine = vector_stats(
+        our_logits.reshape(-1), torch_logits.reshape(-1)
+    )
+    print(
+        f"logits: ||Δ||/||b||={l2_rel:.3e}  cos={cosine:.6f}  "
+        f"(max|Δ|={max_abs:.3e}, max relΔ={max_rel:.3e} — только справочно)"
+    )
 
     def grad_of(p):
         return p.grad.detach().numpy().reshape(-1).astype(np.float32)
@@ -292,46 +354,59 @@ def main():
     # our_grads поэлементно, без рассинхрона индексов. Печатаем же только
     # отобранные (по заданию достаточно "выбранных параметров всей сети").
     all_segments = [
-        ('conv1.w', 'conv1_w', net.conv1.weight),
-        ('conv1.b', 'conv1_b', net.conv1.bias),
-        ('conv2.w', 'conv2_w', net.conv2.weight),
-        ('conv2.b', 'conv2_b', net.conv2.bias),
-        ('conv3.w', 'conv3_w', net.conv3.weight),
-        ('conv3.b', 'conv3_b', net.conv3.bias),
-        ('conv4.w', 'conv4_w', net.conv4.weight),
-        ('conv4.b', 'conv4_b', net.conv4.bias),
-        ('conv5.w', 'conv5_w', net.conv5.weight),
-        ('conv5.b', 'conv5_b', net.conv5.bias),
-        ('linear1.w', 'linear1_w', net.linear1.weight),
-        ('linear1.b', 'linear1_b', net.linear1.bias),
-        ('ln.gamma', 'ln_gamma', net.ln.weight),
-        ('ln.beta', 'ln_beta', net.ln.bias),
-        ('linear2.w', 'linear2_w', net.linear2.weight),
-        ('linear2.b', 'linear2_b', net.linear2.bias),
-        ('linear3.w', 'linear3_w', net.linear3.weight),
-        ('linear3.b', 'linear3_b', net.linear3.bias),
+        ("conv1.w", "conv1_w", net.conv1.weight),
+        ("conv1.b", "conv1_b", net.conv1.bias),
+        ("conv2.w", "conv2_w", net.conv2.weight),
+        ("conv2.b", "conv2_b", net.conv2.bias),
+        ("conv3.w", "conv3_w", net.conv3.weight),
+        ("conv3.b", "conv3_b", net.conv3.bias),
+        ("conv4.w", "conv4_w", net.conv4.weight),
+        ("conv4.b", "conv4_b", net.conv4.bias),
+        ("conv5.w", "conv5_w", net.conv5.weight),
+        ("conv5.b", "conv5_b", net.conv5.bias),
+        ("linear1.w", "linear1_w", net.linear1.weight),
+        ("linear1.b", "linear1_b", net.linear1.bias),
+        ("ln.gamma", "ln_gamma", net.ln.weight),
+        ("ln.beta", "ln_beta", net.ln.bias),
+        ("linear2.w", "linear2_w", net.linear2.weight),
+        ("linear2.b", "linear2_b", net.linear2.bias),
+        ("linear3.w", "linear3_w", net.linear3.weight),
+        ("linear3.b", "linear3_b", net.linear3.bias),
     ]
-    printed_names = {'conv1.w', 'conv5.w', 'conv5.b', 'linear1.w', 'linear1.b',
-                     'ln.gamma', 'ln.beta', 'linear2.w', 'linear3.w', 'linear3.b'}
+    printed_names = {
+        "conv1.w",
+        "conv5.w",
+        "conv5.b",
+        "linear1.w",
+        "linear1.b",
+        "ln.gamma",
+        "ln.beta",
+        "linear2.w",
+        "linear3.w",
+        "linear3.b",
+    }
 
     print("Градиенты по сегментам (наш CUDA-backward vs PyTorch autograd):")
     all_torch_grads = []
     for label_name, off_name, param in all_segments:
         start = OFFSETS[off_name]
         count = param.numel()
-        our_slice = our_grads[start:start + count]
+        our_slice = our_grads[start : start + count]
         torch_slice = grad_of(param)
         if label_name in printed_names:
             report_segment(label_name, our_slice, torch_slice)
         all_torch_grads.append(torch_slice)
 
     max_abs_all, max_rel_all, l2_rel_all, cosine_all = vector_stats(
-        our_grads, np.concatenate(all_torch_grads))
+        our_grads, np.concatenate(all_torch_grads)
+    )
     status_all = "OK" if l2_rel_all < 0.10 and cosine_all > 0.99 else "РАСХОЖДЕНИЕ"
-    print(f"Все градиенты сразу (все 18 сегментов, полный вектор, {NUM_PARAMS} чисел):\n"
-          f"  ||Δ||/||b||={l2_rel_all:.3e}  cos={cosine_all:.6f}  "
-          f"(max|Δ|={max_abs_all:.3e}, max relΔ={max_rel_all:.3e} — только справочно)  [{status_all}]")
+    print(
+        f"Все градиенты сразу (все 18 сегментов, полный вектор, {NUM_PARAMS} чисел):\n"
+        f"  ||Δ||/||b||={l2_rel_all:.3e}  cos={cosine_all:.6f}  "
+        f"(max|Δ|={max_abs_all:.3e}, max relΔ={max_rel_all:.3e} — только справочно)  [{status_all}]"
+    )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

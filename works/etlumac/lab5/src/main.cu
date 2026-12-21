@@ -86,8 +86,9 @@ void PrintHelp() {
       "Аргументы:\n"
       "  --mode    train или eval (по умолчанию eval)\n"
       "  --input   путь к бинарному файлу CIFAR-100\n"
-      "  --output  каталог для результатов (train: model.ckpt + лог;\n"
-      "            eval: predictions.txt + errors.txt)\n"
+      "  --output  train: путь к файлу чекпоинта (например, model.ckpt);\n"
+      "            eval: путь к файлу предсказаний (например,\n"
+      "            predictions.txt) — по одному классу 0-99 на строку\n"
       "  --help    показать эту справку и выйти с кодом 0\n\n"
       "В режиме eval чекпоинт model.ckpt читается из каталога, где лежит\n"
       "--input. --output не должен совпадать ни с --input, ни с чекпоинтом,\n"
@@ -150,19 +151,6 @@ bool PathExists(const std::string& path) {
   return stat(path.c_str(), &st) == 0;
 }
 
-// --output — каталог, в который и train, и eval потом пишут файлы;
-// создаём его, если его ещё нет, вместо того чтобы требовать этого от
-// вызывающего заранее (единственный уровень — mkdir, не mkdir -p: как и в
-// контракте, --output указывает на конкретный существующий родительский
-// каталог, в котором нужно завести один подкаталог результатов).
-bool EnsureDirectoryExists(const std::string& path) {
-  struct stat st;
-  if (stat(path.c_str(), &st) == 0) {
-    return S_ISDIR(st.st_mode);
-  }
-  return mkdir(path.c_str(), 0755) == 0;
-}
-
 // true, если a и b — существующие пути на один и тот же файл (по
 // device+inode) или текстуально совпадают (на случай, когда файл выхода
 // ещё не создан и stat() по нему не отработает).
@@ -185,14 +173,9 @@ int RunTrain(const Args& args) {
     return 2;
   }
 
-  if (!EnsureDirectoryExists(args.output)) {
-    std::fprintf(stderr, "Не удалось создать каталог --output: %s\n",
-                 args.output.c_str());
-    return 2;
-  }
-
-  std::string ckpt_path = args.output + "/" + kCheckpointName;
-
+  // --output в train — это путь к самому файлу чекпоинта (как в примерах
+  // CLI в README: `--output model.ckpt`), а не каталог: каталог, в котором
+  // он лежит, должен существовать заранее, мы его не создаём.
   Model model(max_batch_size);
   model.InitRandom(default_seed);
 
@@ -229,12 +212,12 @@ int RunTrain(const Args& args) {
                 epoch_loss / num_batches, lr);
   }
 
-  if (!model.SaveCheckpoint(ckpt_path.c_str())) {
+  if (!model.SaveCheckpoint(args.output.c_str())) {
     std::fprintf(stderr, "Не удалось сохранить чекпоинт в %s\n",
-                 ckpt_path.c_str());
-    return 2;
+                 args.output.c_str());
+    return 1;  // не входные данные, а невозможность записать результат
   }
-  std::printf("Чекпоинт сохранён: %s\n", ckpt_path.c_str());
+  std::printf("Чекпоинт сохранён: %s\n", args.output.c_str());
   return 0;
 }
 
@@ -370,12 +353,11 @@ int RunEval(const Args& args) {
                  ckpt_path.c_str());
     return 1;
   }
-  if (!EnsureDirectoryExists(args.output)) {
-    std::fprintf(stderr, "Не удалось создать каталог --output: %s\n",
-                 args.output.c_str());
-    return 2;
-  }
 
+  // --output в eval — путь к самому файлу предсказаний (как в примерах CLI
+  // в README: `--output predictions.txt`), а не каталог. errors.txt — наш
+  // дополнительный диагностический файл, не часть CLI-контракта; кладём его
+  // рядом, в тот же каталог, что и файл предсказаний.
   Model model(max_batch_size);
   if (!model.LoadCheckpoint(ckpt_path.c_str())) {
     std::fprintf(stderr, "Не удалось загрузить чекпоинт %s\n",
@@ -387,10 +369,9 @@ int RunEval(const Args& args) {
   std::vector<int> all_labels(data.num_records);
   int correct = 0;
   double mean_loss = 0.0;
-  std::string predictions_path = args.output + "/predictions.txt";
-  if (!EvaluateDataset(&model, data, predictions_path, &all_predictions,
-                       &all_labels, &correct, &mean_loss)) {
-    return 2;
+  if (!EvaluateDataset(&model, data, args.output, &all_predictions, &all_labels,
+                       &correct, &mean_loss)) {
+    return 1;  // не входные данные, а невозможность записать результат
   }
 
   float accuracy = static_cast<float>(correct) / data.num_records;
@@ -398,10 +379,10 @@ int RunEval(const Args& args) {
   std::printf("Loss (среднее по всем %d примерам): %.4f\n", data.num_records,
               mean_loss);
 
-  std::string errors_path = args.output + "/errors.txt";
+  std::string errors_path = DirName(args.output) + "/errors.txt";
   int num_errors = 0;
   if (!WriteErrorsFile(all_predictions, all_labels, errors_path, &num_errors)) {
-    return 2;
+    return 1;  // не входные данные, а невозможность записать результат
   }
   std::printf("Ошибок: %d, записаны в %s\n", num_errors, errors_path.c_str());
   return 0;

@@ -1,1 +1,2 @@
-data/
+data/_download/
+!data/example.bin

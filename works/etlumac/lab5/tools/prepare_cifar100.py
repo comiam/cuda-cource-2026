@@ -68,8 +68,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", type=Path, default=Path("data"))
     parser.add_argument("--val-fraction", type=float, default=0.1)
-    parser.add_argument("--seed", type=int, default=42,
-                        help="должен совпадать с config::kSeed в README/коде")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="должен совпадать с config::kSeed в README/коде",
+    )
     args = parser.parse_args()
 
     extracted = download_and_extract(args.out_dir / "_download")
@@ -84,10 +88,19 @@ def main():
     train_indices = sorted(indices[n_val:])
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    write_records(args.out_dir / "train.bin", train_data, train_coarse, train_fine, train_indices)
-    write_records(args.out_dir / "val.bin", train_data, train_coarse, train_fine, val_indices)
-    write_records(args.out_dir / "test.bin", test_data, test_coarse, test_fine,
-                  range(len(test_fine)))
+    write_records(
+        args.out_dir / "train.bin", train_data, train_coarse, train_fine, train_indices
+    )
+    write_records(
+        args.out_dir / "val.bin", train_data, train_coarse, train_fine, val_indices
+    )
+    write_records(
+        args.out_dir / "test.bin",
+        test_data,
+        test_coarse,
+        test_fine,
+        range(len(test_fine)),
+        )
 
     print(f"train.bin: {len(train_indices)} записей")
     print(f"val.bin:   {len(val_indices)} записей")
