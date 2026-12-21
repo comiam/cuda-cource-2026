@@ -100,7 +100,7 @@ void PrintHelp() {
 bool ParseArgs(int argc, char** argv, Args* args) {
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
-    if (arg == "--help") {
+    if (arg == "--help" || arg == "-h") {
       args->help = true;
       return true;
     }
@@ -163,7 +163,54 @@ bool SamePath(const std::string& a, const std::string& b) {
 
 constexpr const char* kCheckpointName = "model.ckpt";
 
+// Пробное открытие пути на запись (fail fast, до дорогих вычислений) — сразу
+// закрываем, реальная запись происходит позже штатным кодом (SaveCheckpoint
+// или fopen в EvaluateDataset).
+bool CanOpenForWrite(const std::string& path) {
+  std::FILE* probe = std::fopen(path.c_str(), "wb");
+  if (probe == nullptr) return false;
+  std::fclose(probe);
+  return true;
+}
+
 // --- тренировка ---
+
+// Прогоняет все эпохи обучения (shuffle, forward/backward/SGD-шаг по
+// батчам, step-decay learning rate) и печатает loss по эпохам.
+void TrainEpochs(Model* model, Cifar100Data* data) {
+  DeviceArray d_images(static_cast<std::size_t>(max_batch_size) *
+                       image_channels * image_size * image_size);
+  DeviceIntArray d_labels(max_batch_size);
+  DeviceByteArray d_scratch_pixels(static_cast<std::size_t>(max_batch_size) *
+                                   cifar_pixel_bytes);
+
+  float lr = default_lr;
+  for (int epoch = 0; epoch < default_epochs; ++epoch) {
+    ShuffleEpoch(data, default_seed + static_cast<unsigned>(epoch));
+    if (epoch > 0 && epoch % lr_decay_every_epochs == 0) {
+      lr /= lr_decay_factor;
+    }
+
+    double epoch_loss = 0.0;
+    int num_batches = 0;
+    for (int begin = 0; begin < data->num_records; begin += max_batch_size) {
+      int count = std::min(max_batch_size, data->num_records - begin);
+      CopyBatchToDevice(*data, begin, count, d_images.get(), d_labels.get(),
+                        /*d_original_indices=*/nullptr, d_scratch_pixels.get());
+
+      model->Forward(d_images.get(), count);
+      float loss = model->ComputeLoss(d_labels.get(), count);
+      model->Backward(count);
+      model->SgdStep(lr);
+
+      epoch_loss += loss;
+      ++num_batches;
+    }
+
+    std::printf("Эпоха %d/%d: loss=%.4f, lr=%.5f\n", epoch + 1, default_epochs,
+                epoch_loss / num_batches, lr);
+  }
+}
 
 int RunTrain(const Args& args) {
   Cifar100Data data;
@@ -175,42 +222,19 @@ int RunTrain(const Args& args) {
 
   // --output в train — это путь к самому файлу чекпоинта (как в примерах
   // CLI в README: `--output model.ckpt`), а не каталог: каталог, в котором
-  // он лежит, должен существовать заранее, мы его не создаём.
+  // он лежит, должен существовать заранее, мы его не создаём. Проверяем
+  // возможность записи СРАЗУ (fail fast), а не только после полного
+  // обучения — иначе на неверном --output тратим все эпохи впустую перед
+  // тем, как вернуть ошибку.
+  if (!CanOpenForWrite(args.output)) {
+    std::fprintf(stderr, "Не удалось открыть %s на запись\n",
+                 args.output.c_str());
+    return 1;
+  }
+
   Model model(max_batch_size);
   model.InitRandom(default_seed);
-
-  DeviceArray d_images(static_cast<std::size_t>(max_batch_size) *
-                       image_channels * image_size * image_size);
-  DeviceIntArray d_labels(max_batch_size);
-  DeviceByteArray d_scratch_pixels(static_cast<std::size_t>(max_batch_size) *
-                                   cifar_pixel_bytes);
-
-  float lr = default_lr;
-  for (int epoch = 0; epoch < default_epochs; ++epoch) {
-    ShuffleEpoch(&data, default_seed + static_cast<unsigned>(epoch));
-    if (epoch > 0 && epoch % lr_decay_every_epochs == 0) {
-      lr /= lr_decay_factor;
-    }
-
-    double epoch_loss = 0.0;
-    int num_batches = 0;
-    for (int begin = 0; begin < data.num_records; begin += max_batch_size) {
-      int count = std::min(max_batch_size, data.num_records - begin);
-      CopyBatchToDevice(data, begin, count, d_images.get(), d_labels.get(),
-                        /*d_original_indices=*/nullptr, d_scratch_pixels.get());
-
-      model.Forward(d_images.get(), count);
-      float loss = model.ComputeLoss(d_labels.get(), count);
-      model.Backward(count);
-      model.SgdStep(lr);
-
-      epoch_loss += loss;
-      ++num_batches;
-    }
-
-    std::printf("Эпоха %d/%d: loss=%.4f, lr=%.5f\n", epoch + 1, default_epochs,
-                epoch_loss / num_batches, lr);
-  }
+  TrainEpochs(&model, &data);
 
   if (!model.SaveCheckpoint(args.output.c_str())) {
     std::fprintf(stderr, "Не удалось сохранить чекпоинт в %s\n",
@@ -393,7 +417,6 @@ int RunEval(const Args& args) {
 int main(int argc, char** argv) {
   Args args;
   if (!ParseArgs(argc, argv, &args)) {
-    PrintHelp();
     return 2;
   }
   if (args.help) {
