@@ -1,0 +1,3 @@
+mode,median_step_ms,transfer_ms,forward_ms,backward_ms,update_ms,buffers_bytes,process_delta_bytes
+separate,1.40739,0.129094,0.443954,0.821004,0.0502603,12709552,27262976
+fused,1.40184,0.149979,0.432649,0.789355,0.0498955,12709552,23068672

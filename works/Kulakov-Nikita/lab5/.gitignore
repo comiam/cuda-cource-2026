@@ -1,0 +1,12 @@
+build/
+data/
+*.ckpt
+*.bin
+*.nsys-rep
+*.sqlite
+__pycache__/
+.ruff_cache/
+!results/
+!results/baseline/
+!results/**/*.log
+!results/**/*.csv

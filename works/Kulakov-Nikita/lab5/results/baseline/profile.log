@@ -1,0 +1,13 @@
+seed=2026 batch=32 lr=0.025 epochs=2 train=255 validation=1 fused=1
+epoch=1 lr=0.025 train_loss=4.77225 train_accuracy=0.00392157 val_loss=3.59913 val_accuracy=1
+epoch=2 lr=0.005 train_loss=4.57258 train_accuracy=0.0156863 val_loss=4.34442 val_accuracy=0
+training_ms=141.245 steps=16
+prepare_ms=0.605567 transfer_ms=2.0976 forward_ms=85.5226 backward_ms=40.1876 update_ms=1.56365 buffers_bytes=12709552
+Collecting data...
+Generating '/home/jovyan/.tmp/nsys-jovyan/nsys-report-c2df.qdstrm'
+Press Ctrl-C to stop symbol files downloading
+[3/37] Downloaded symbol information for /opt/pkgs/stack/cuda-cudart_linux-64-13.1.80-h376f20c_0/targets/x86_64-linux/lib/libcudart.so.13.1.80
+[29/37] Downloaded symbol information for /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+[1/1] [0%                          ] profile.nsys-rep[1/1] [0%                          ] profile.nsys-rep[1/1] [1%                          ] profile.nsys-rep[1/1] [2%                          ] profile.nsys-rep[1/1] [5%                          ] profile.nsys-rep[1/1] [==19%                       ] profile.nsys-rep[1/1] [==20%                       ] profile.nsys-rep[1/1] [==================78%       ] profile.nsys-rep[1/1] [===================80%      ] profile.nsys-rep[1/1] [===================81%      ] profile.nsys-rep[1/1] [======================90%   ] profile.nsys-rep[1/1] [=======================96%  ] profile.nsys-rep[1/1] [========================98% ] profile.nsys-rep[1/1] [========================100%] profile.nsys-rep[1/1] [========================100%] profile.nsys-rep
+Generated:
+	/home/jovyan/workspace/cuda-cource-2026/works/Kulakov-Nikita/lab5/results/profile.nsys-rep

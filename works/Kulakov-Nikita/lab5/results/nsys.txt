@@ -1,0 +1,59 @@
+Nsight Systems — сводка событий повторного прогона
+Источник: SQLite-экспорт приложенной трассы profile.nsys-rep.
+Единицы времени: миллисекунды. Проценты рассчитаны отдельно для каждой таблицы.
+
+GPU kernels — 1356 событий, 14.020753 мс суммарно
+   Доля, %    Сумма, мс   Вызовы  Имя
+    28.397     3.981476       90  implicit_convolve_sgemm
+    21.931     3.074953       80  wgrad_alg0_engine
+    20.630     2.892508       80  dgrad_engine
+     5.259     0.737400      128  BiasKernel
+     4.196     0.588283      288  UpdateKernel
+     3.747     0.525406       48  pooling_bw_kernel_max_deterministic
+     2.841     0.398335      144  AffineKernel
+     2.094     0.293599       48  volta_sgemm_32x32_sliced1x4_tn
+     2.054     0.287966       48  volta_sgemm_32x32_sliced1x4_nn
+     2.042     0.286366      112  ReluGradKernel
+     1.337     0.187424       54  pooling_fw_4d_kernel
+     1.291     0.180992       80  scalePackedTensor_kernel
+     1.051     0.147295       32  volta_sgemm_32x32_sliced1x4_nt
+     0.924     0.129600       18  LossKernel
+     0.588     0.082464       16  volta_sgemm_128x32_nt
+     0.393     0.055168       16  NormParamGrad
+     0.384     0.053792       18  NormKernel
+     0.304     0.042591       16  NormInputGrad
+     0.254     0.035616       16  splitKreduce_kernel
+     0.177     0.024768       18  ReluKernel
+     0.065     0.009055        4  gemv2T_kernel_val
+     0.041     0.005696        2  kernel
+
+CUDA Runtime API — 5880 событий, 252.172847 мс суммарно
+   Доля, %    Сумма, мс   Вызовы  Имя
+    63.750   160.759429       93  cudaFree_v3020
+    17.827    44.953687        8  cuLibraryLoadData
+     9.416    23.744690     1340  cudaLaunchKernel_v7000
+     3.488     8.796697        6  cuLibraryUnload
+     1.809     4.561098       16  cudaLaunchKernelExC_v11060
+     1.253     3.160591       99  cudaMemcpy_v3020
+     0.507     1.278555       91  cudaMalloc_v3020
+     0.394     0.994069       64  cudaEventSynchronize_v3020
+     0.386     0.973159        1  cudaHostAlloc_v3020
+     0.266     0.671102       82  cudaMemsetAsync_v3020
+     0.203     0.512359     2279  cuGetProcAddress_v2
+     0.183     0.461353      144  cudaEventRecord_v3020
+     0.133     0.334731        1  cudaFreeHost_v3020
+     0.105     0.263995     1340  cuKernelGetName
+     0.092     0.232946       16  cudaStreamCreateWithFlags_v5000
+     0.086     0.216533       45  cudaMemset_v3020
+     0.019     0.048025       16  cudaStreamDestroy_v5050
+     0.018     0.046215       32  cudaEventCreate_v3020
+     0.017     0.043351       51  cudaEventDestroy_v3020
+     0.016     0.039986       19  cuLibraryGetKernel
+     0.008     0.020700       96  cuStreamGetCaptureInfo_v2
+     0.007     0.017683       19  cudaEventCreateWithFlags_v3020
+     0.006     0.015530        4  cudaDeviceSynchronize_v3020
+     0.004     0.009143        7  cuInit
+     0.003     0.007554        1  cudaEventQuery_v3020
+     0.003     0.006971        6  cuModuleGetLoadingMode
+     0.001     0.001928        3  cudaGetDriverEntryPointByVersion_v12050
+     0.000     0.000767        1  cudaGetDeviceProperties_v12000
