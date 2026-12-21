@@ -67,10 +67,7 @@ class Cifar100Bin(Dataset):
         buf = np.frombuffer(raw, dtype=np.uint8).reshape(n, RECORD_BYTES)
         self.fine_labels = buf[:, 1].astype(np.int64).copy()
         pixels = (
-                buf[:, 2:]
-                .reshape(n, IMAGE_CHANNELS, IMAGE_SIZE, IMAGE_SIZE)
-                .astype(np.float32)
-                / 255.0
+            buf[:, 2:].reshape(n, IMAGE_CHANNELS, IMAGE_SIZE, IMAGE_SIZE).astype(np.float32) / 255.0
         )
         mean = CHANNEL_MEAN.reshape(1, 3, 1, 1)
         std = CHANNEL_STD.reshape(1, 3, 1, 1)
@@ -177,9 +174,7 @@ def main():
             optimizer.step()
             epoch_loss += loss.item()
             n_batches += 1
-        print(
-            f"Эпоха {epoch + 1}/{EPOCHS}: loss={epoch_loss / n_batches:.4f}, lr={lr:.5f}"
-        )
+        print(f"Эпоха {epoch + 1}/{EPOCHS}: loss={epoch_loss / n_batches:.4f}, lr={lr:.5f}")
 
     elapsed = time.time() - start
     print(f"Время обучения (PyTorch, {device}): {elapsed:.1f} с")

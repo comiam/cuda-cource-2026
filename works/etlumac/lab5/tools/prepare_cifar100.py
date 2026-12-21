@@ -88,19 +88,15 @@ def main():
     train_indices = sorted(indices[n_val:])
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    write_records(
-        args.out_dir / "train.bin", train_data, train_coarse, train_fine, train_indices
-    )
-    write_records(
-        args.out_dir / "val.bin", train_data, train_coarse, train_fine, val_indices
-    )
+    write_records(args.out_dir / "train.bin", train_data, train_coarse, train_fine, train_indices)
+    write_records(args.out_dir / "val.bin", train_data, train_coarse, train_fine, val_indices)
     write_records(
         args.out_dir / "test.bin",
         test_data,
         test_coarse,
         test_fine,
         range(len(test_fine)),
-        )
+    )
 
     print(f"train.bin: {len(train_indices)} записей")
     print(f"val.bin:   {len(val_indices)} записей")

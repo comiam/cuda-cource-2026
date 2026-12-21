@@ -153,72 +153,40 @@ def build_model_from_checkpoint(flat):
     with torch.no_grad():
         net.conv1.weight.copy_(
             torch.from_numpy(
-                slice_param(
-                    flat, "conv1_w", (CONV1_OUT, IMAGE_CHANNELS, CONV1_K, CONV1_K)
-                )
+                slice_param(flat, "conv1_w", (CONV1_OUT, IMAGE_CHANNELS, CONV1_K, CONV1_K))
             )
         )
-        net.conv1.bias.copy_(
-            torch.from_numpy(slice_param(flat, "conv1_b", (CONV1_OUT,)))
-        )
+        net.conv1.bias.copy_(torch.from_numpy(slice_param(flat, "conv1_b", (CONV1_OUT,))))
         net.conv2.weight.copy_(
-            torch.from_numpy(
-                slice_param(flat, "conv2_w", (CONV2_OUT, CONV1_OUT, CONV2_K, CONV2_K))
-            )
+            torch.from_numpy(slice_param(flat, "conv2_w", (CONV2_OUT, CONV1_OUT, CONV2_K, CONV2_K)))
         )
-        net.conv2.bias.copy_(
-            torch.from_numpy(slice_param(flat, "conv2_b", (CONV2_OUT,)))
-        )
+        net.conv2.bias.copy_(torch.from_numpy(slice_param(flat, "conv2_b", (CONV2_OUT,))))
         net.conv3.weight.copy_(
-            torch.from_numpy(
-                slice_param(flat, "conv3_w", (CONV3_OUT, CONV2_OUT, CONV3_K, CONV3_K))
-            )
+            torch.from_numpy(slice_param(flat, "conv3_w", (CONV3_OUT, CONV2_OUT, CONV3_K, CONV3_K)))
         )
-        net.conv3.bias.copy_(
-            torch.from_numpy(slice_param(flat, "conv3_b", (CONV3_OUT,)))
-        )
+        net.conv3.bias.copy_(torch.from_numpy(slice_param(flat, "conv3_b", (CONV3_OUT,))))
         net.conv4.weight.copy_(
-            torch.from_numpy(
-                slice_param(flat, "conv4_w", (CONV4_OUT, CONV3_OUT, CONV4_K, CONV4_K))
-            )
+            torch.from_numpy(slice_param(flat, "conv4_w", (CONV4_OUT, CONV3_OUT, CONV4_K, CONV4_K)))
         )
-        net.conv4.bias.copy_(
-            torch.from_numpy(slice_param(flat, "conv4_b", (CONV4_OUT,)))
-        )
+        net.conv4.bias.copy_(torch.from_numpy(slice_param(flat, "conv4_b", (CONV4_OUT,))))
         net.conv5.weight.copy_(
-            torch.from_numpy(
-                slice_param(flat, "conv5_w", (CONV5_OUT, CONV4_OUT, CONV5_K, CONV5_K))
-            )
+            torch.from_numpy(slice_param(flat, "conv5_w", (CONV5_OUT, CONV4_OUT, CONV5_K, CONV5_K)))
         )
-        net.conv5.bias.copy_(
-            torch.from_numpy(slice_param(flat, "conv5_b", (CONV5_OUT,)))
-        )
+        net.conv5.bias.copy_(torch.from_numpy(slice_param(flat, "conv5_b", (CONV5_OUT,))))
         net.linear1.weight.copy_(
-            torch.from_numpy(
-                slice_param(flat, "linear1_w", (LINEAR1_OUT, FLATTEN_FEATURES))
-            )
+            torch.from_numpy(slice_param(flat, "linear1_w", (LINEAR1_OUT, FLATTEN_FEATURES)))
         )
-        net.linear1.bias.copy_(
-            torch.from_numpy(slice_param(flat, "linear1_b", (LINEAR1_OUT,)))
-        )
-        net.ln.weight.copy_(
-            torch.from_numpy(slice_param(flat, "ln_gamma", (LINEAR1_OUT,)))
-        )
-        net.ln.bias.copy_(
-            torch.from_numpy(slice_param(flat, "ln_beta", (LINEAR1_OUT,)))
-        )
+        net.linear1.bias.copy_(torch.from_numpy(slice_param(flat, "linear1_b", (LINEAR1_OUT,))))
+        net.ln.weight.copy_(torch.from_numpy(slice_param(flat, "ln_gamma", (LINEAR1_OUT,))))
+        net.ln.bias.copy_(torch.from_numpy(slice_param(flat, "ln_beta", (LINEAR1_OUT,))))
         net.linear2.weight.copy_(
             torch.from_numpy(slice_param(flat, "linear2_w", (LINEAR2_OUT, LINEAR1_OUT)))
         )
-        net.linear2.bias.copy_(
-            torch.from_numpy(slice_param(flat, "linear2_b", (LINEAR2_OUT,)))
-        )
+        net.linear2.bias.copy_(torch.from_numpy(slice_param(flat, "linear2_b", (LINEAR2_OUT,))))
         net.linear3.weight.copy_(
             torch.from_numpy(slice_param(flat, "linear3_w", (LINEAR3_OUT, LINEAR2_OUT)))
         )
-        net.linear3.bias.copy_(
-            torch.from_numpy(slice_param(flat, "linear3_b", (LINEAR3_OUT,)))
-        )
+        net.linear3.bias.copy_(torch.from_numpy(slice_param(flat, "linear3_b", (LINEAR3_OUT,))))
     # Считаем в float64: наша CUDA-реализация и cuDNN работают в float32, и
     # малые расхождения там неизбежны (другой порядок суммирования и т.п.);
     # считая эталон в двойной точности, не добавляем вдобавок к ним ещё и
@@ -256,9 +224,7 @@ def read_grads(path):
     with open(path, "rb") as f:
         num_params = struct.unpack("<i", f.read(4))[0]
         if num_params != NUM_PARAMS:
-            raise ValueError(
-                "grads.bin: num_params не совпадает с архитектурой в этом скрипте"
-            )
+            raise ValueError("grads.bin: num_params не совпадает с архитектурой в этом скрипте")
         data = np.frombuffer(f.read(num_params * 4), dtype="<f4").copy()
     return data
 
@@ -325,9 +291,7 @@ def main():
     y = torch.from_numpy(labels.astype(np.int64))
 
     logits = net(x)
-    loss = F.cross_entropy(
-        logits, y
-    )  # reduction='mean' по умолчанию — как Model::ComputeLoss
+    loss = F.cross_entropy(logits, y)  # reduction='mean' по умолчанию — как Model::ComputeLoss
     loss.backward()
 
     torch_logits = logits.detach().numpy()
