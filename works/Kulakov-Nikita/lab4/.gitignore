@@ -1,0 +1,15 @@
+/build/
+/build-*/
+/cmake-build-*/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+core
+core.*
+*.nsys-rep
+*.qdrep
+*.qdstrm
+*.sqlite
+*.sqlite-*
+/data/model.ckpt
+/data/predictions*.txt
